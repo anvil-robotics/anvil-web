@@ -65,7 +65,8 @@ export function MotorProtection() {
         >
           A drive that overheats lets go of its joint, and the arm drops. Each drive states where that is, around 100 °C
           for the windings and 120 °C for its driver stage, and each level here trips a number of degrees short of it,
-          on either sensor of any motor. The sim&rsquo;s motors do not heat.
+          on either sensor of any motor. Warnings are numbered as a motor reaches each one, so the shipped levels warn
+          twice, then park the arms at rest before the drive would let go. The sim&rsquo;s motors do not heat.
         </Heading>
         <ul className="flex flex-col gap-2">
           {temperature.map((level, index) => (

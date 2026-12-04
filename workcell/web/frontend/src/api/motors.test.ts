@@ -25,6 +25,7 @@ function state(status_names: string[], status_faults: boolean[]): StateData {
     temp_mos_c: zeros,
     temp_rotor_c: zeros,
     temp_rotor_cutoff_c: zeros.map(() => null),
+    temp_mos_cutoff_c: zeros.map(() => null),
     grip_m: zeros.map(() => null),
     q_commanded: zeros,
     clamped: [],

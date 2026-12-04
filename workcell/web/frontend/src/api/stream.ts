@@ -14,6 +14,8 @@ export interface StateData {
   temp_rotor_c: number[]
   /** The winding temperature each actuator's drive cuts out at, °C; `null` where it did not say. */
   temp_rotor_cutoff_c: (number | null)[]
+  /** The driver stage temperature each actuator's drive cuts out at, °C; `null` where it did not say. */
+  temp_mos_cutoff_c: (number | null)[]
   /** The jaw opening, meters, each gripper's measured angle comes to, by actuator; `null` for any other actuator. */
   grip_m: (number | null)[]
   q_commanded: number[]

@@ -9,7 +9,7 @@ import pytest
 from conftest import HOMING_TIMEOUT_S, POLL_S, ROBOT, off_target, wait_for_phase
 from fastapi.testclient import TestClient
 
-from anvil_web import app, config
+from anvil_web import app, config, protection
 
 DRIVER = "/api/v1/driver"
 DRIVING = "/api/v1/driving"
@@ -97,7 +97,7 @@ def test_a_motor_over_a_park_level_takes_the_arms_from_what_drives_them_and_park
     assert off_target(q=q, target_q=park_q, abs_rad=AT_REST_RAD, layout=app.robot.layout) == []
     [hot] = parked["protection"]["hot"]
     assert (hot["arm"], hot["sensor"], hot["temp_c"]) == (app.robot.joints[0][0], "winding", 81)
-    assert "81 °C, within 20 °C of the 100 °C" in parked["protection"]["why"]
+    assert "81 °C, 19 °C under the 100 °C" in parked["protection"]["why"]
 
     # While the level holds, nothing new drives the arms.
     for refused in (
@@ -185,3 +185,174 @@ def test_the_protection_limits_are_patched_checked_by_the_sdk_and_kept_as_what_d
     assert "below_cutoff_c is 0" in refused.json()["message"]
     assert client.patch(PROTECTION, json={"temperature": None}).json()["limits"] == shipped["shipped"]
     assert "motor_protection" not in json.loads(config.PREFERENCES_PATH.read_text())
+
+
+class Heating:
+    """Stands in for the SDK's motor watch as `actuator`'s windings heat to `temp_c` on a drive that cuts out at 100 C,
+    judged against the levels it was built with: the most severe of those `temp_c` is at or over. The sim's motors do
+    not heat."""
+
+    def __init__(self) -> None:
+        self.temp_c = 40
+        # The motor that heats, by actuator.
+        self.actuator = 0
+        self.limits: anvil.control.ProtectionLimits | None = None
+
+    def look(self, snapshot: anvil.control.Snapshot) -> anvil.control.ProtectionStatus:  # noqa: ARG002  as the watch's
+        assert self.limits is not None
+        over = [level for level in self.limits.temperature.levels if self.temp_c >= 100 - level.below_cutoff_c]
+        if not over:
+            return anvil.control.ProtectionStatus(action=None, hot=[], overloaded=[], unwatched=[])
+        order = list(anvil.control.ProtectionAction)
+        worst = max(over, key=lambda level: order.index(level.action))
+        hot = anvil.control.HotMotor(
+            actuator=self.actuator,
+            sensor=anvil.control.TemperatureSensor.WINDING,
+            temp_c=self.temp_c,
+            trips_at_c=100 - worst.below_cutoff_c,
+            cutoff_c=100.0,
+            action=worst.action,
+        )
+        return anvil.control.ProtectionStatus(action=worst.action, hot=[hot], overloaded=[], unwatched=[])
+
+
+@pytest.fixture
+def heating(monkeypatch: pytest.MonkeyPatch) -> Heating:
+    """The watch every robot brought up from here judges by, holding the limits it was built with."""
+    watch = Heating()
+
+    def built(limits: anvil.control.ProtectionLimits) -> Heating:
+        watch.limits = limits
+        return watch
+
+    monkeypatch.setattr(anvil.control, "MotorWatch", built)
+    return watch
+
+
+def warning_when(client: TestClient, warning: int) -> dict:
+    """The robot's status once motor protection has said its `warning`th temperature warning."""
+    deadline_s = time.monotonic() + HOMING_TIMEOUT_S
+    while (status := client.get(ROBOT).json())["protection"]["warning"] != warning:
+        assert time.monotonic() < deadline_s, f"never warning {warning}: {status}"
+        time.sleep(POLL_S)
+    return status
+
+
+def test_the_shipped_temperature_levels_warn_twice_then_park(client: TestClient) -> None:
+    levels = client.get(PROTECTION).json()["shipped"]["temperature"]["levels"]
+    assert levels == [
+        {"below_cutoff_c": 30.0, "action": "warn"},
+        {"below_cutoff_c": 25.0, "action": "warn"},
+        {"below_cutoff_c": 20.0, "action": "park"},
+    ]
+    # Put back with `null`, the temperature levels are this build's, not the SDK's.
+    client.patch(PROTECTION, json={"temperature": {"levels": []}})
+    assert client.patch(PROTECTION, json={"temperature": None}).json()["limits"]["temperature"]["levels"] == levels
+
+
+def test_a_temperature_warning_lets_go_only_once_the_motor_is_clear_of_it() -> None:
+    limits = anvil.control.ProtectionLimits.from_json(
+        wire=json.dumps({"temperature": {"levels": protection.HEAT_LEVELS[::-1], "clear_c": 3}})
+    )
+    below_cutoff_c = protection.warnings(limits=limits)
+    assert below_cutoff_c == [30.0, 25.0], "the coolest warning first, whatever order the levels are in"
+
+    def warned(temp_c: int, was: int) -> int:
+        hot = anvil.control.HotMotor(
+            actuator=0,
+            sensor=anvil.control.TemperatureSensor.WINDING,
+            temp_c=temp_c,
+            trips_at_c=70.0,
+            cutoff_c=100.0,
+            action=anvil.control.ProtectionAction.WARN,
+        )
+        return protection.warned(hot=hot, below_cutoff_c=below_cutoff_c, clear_c=3, was=was)
+
+    assert [warned(temp_c=69, was=0), warned(temp_c=70, was=0), warned(temp_c=75, was=1)] == [0, 1, 2]
+    # Cooling, each warning holds until the motor is 3 C under it.
+    assert [warned(temp_c=73, was=2), warned(temp_c=71, was=2), warned(temp_c=68, was=1)] == [2, 1, 1]
+    assert warned(temp_c=66, was=1) == 0
+    # Heating straight past both between two looks is both warnings at once.
+    assert warned(temp_c=80, was=0) == 2
+
+
+def test_a_heating_motor_is_warned_of_twice_then_the_arms_stop_and_are_parked_at_rest(
+    client: TestClient, heating: Heating
+) -> None:
+    assert client.post(ROBOT).status_code == 200
+    assert client.post(f"{ROBOT}/home").status_code == 202
+    wait_for_phase(client=client, phase="up")
+    assert client.put(DRIVER, json={"name": "float"}).status_code == 200
+    arm, joint = app.robot.joints[0]
+
+    heating.temp_c = 71
+    first = warning_when(client=client, warning=1)["protection"]
+    assert (first["action"], first["warnings"]) == ("warn", 2)
+    assert first["why"].startswith(f"{arm} {joint}'s windings read 71 °C")
+    assert first["then"] == "at 75 °C the next warning comes"
+
+    heating.temp_c = 76
+    second = warning_when(client=client, warning=2)
+    assert second["protection"]["then"] == "at 80 °C the arms stop and go back to their park pose, at rest"
+    assert (second["phase"], client.get(DRIVER).json()["name"]) == ("up", "float"), "a warning stops nothing"
+    said = [event["message"] for event in client.get("/api/v1/events").json() if event["kind"] == "fault"]
+    warnings = [message for message in said if "heat warning" in message]
+    assert [message.split(":")[1].strip() for message in warnings] == ["heat warning 1 of 2", "heat warning 2 of 2"]
+    assert warnings[1].endswith("at 80 °C the arms stop and go back to their park pose, at rest"), warnings
+
+    heating.temp_c = 81
+    protection_when(client=client, action="park", phase="homing")
+    parked = protection_when(client=client, action="park", phase="up")
+    assert client.get(DRIVER).json()["name"] is None, "the driver was detached"
+    q = app.robot.snapshot().q
+    park_q = app.robot.robot_config.dehome_trajectory(from_q=q).points[-1].q
+    assert off_target(q=q, target_q=park_q, abs_rad=AT_REST_RAD, layout=app.robot.layout) == []
+    assert "81 °C" in parked["protection"]["why"]
+
+    # Cooled under every level, the warnings are over and the arms may be driven again.
+    heating.temp_c = 50
+    cooled = protection_when(client=client, action=None, phase="up")["protection"]
+    assert (cooled["warning"], cooled["then"]) == (None, None)
+    assert client.post(f"{ROBOT}/home").status_code == 202
+    wait_for_phase(client=client, phase="up")
+
+
+@pytest.mark.parametrize("preset", ["OPENYAM_V1_LEADER_FOLLOWER", "OPENYAM_V2_LEADER_FOLLOWER"])
+def test_on_a_bimanual_yam_with_leaders_a_follower_heating_is_warned_of_twice_then_every_arm_is_parked(
+    client: TestClient, heating: Heating, preset: str
+) -> None:
+    """Two followers each led by a leader arm, driven by the leaders: a follower's motor heats through both warnings
+    and the park, which takes the arms from the leaders; a leader's motor is watched and warned of too."""
+    anvil.workcell.WorkcellConfig.presets()[preset].save(path=config.WORKCELL_PATH)
+    assert client.post(ROBOT).status_code == 200
+    assert client.post(f"{ROBOT}/home").status_code == 202
+    wait_for_phase(client=client, phase="up")
+    attached = client.put(DRIVER, json={"name": "leader_follower"})
+    assert attached.status_code == 200, attached.text
+    arms = {arm for arm, _ in app.robot.joints}
+    assert arms == {"left", "right", "leader_left", "leader_right"}, arms
+
+    heating.actuator = next(index for index, (arm, _) in enumerate(app.robot.joints) if arm == "right")
+    arm, joint = app.robot.joints[heating.actuator]
+    heating.temp_c = 71
+    first = warning_when(client=client, warning=1)["protection"]
+    assert first["why"].startswith(f"{arm} {joint}'s windings read 71 °C"), first
+    heating.temp_c = 76
+    warning_when(client=client, warning=2)
+    assert client.get(DRIVER).json()["name"] == "leader_follower", "a warning leaves the leaders driving"
+
+    heating.temp_c = 81
+    protection_when(client=client, action="park", phase="homing")
+    protection_when(client=client, action="park", phase="up")
+    assert client.get(DRIVER).json()["name"] is None, "the leaders no longer drive the followers"
+    q = app.robot.snapshot().q
+    park_q = app.robot.robot_config.dehome_trajectory(from_q=q).points[-1].q
+    assert off_target(q=q, target_q=park_q, abs_rad=AT_REST_RAD, layout=app.robot.layout) == []
+
+    heating.temp_c = 50
+    protection_when(client=client, action=None, phase="up")
+    heating.actuator = next(index for index, (arm, _) in enumerate(app.robot.joints) if arm == "leader_left")
+    arm, joint = app.robot.joints[heating.actuator]
+    heating.temp_c = 71
+    leader = warning_when(client=client, warning=1)["protection"]
+    assert leader["why"].startswith(f"{arm} {joint}'s windings read 71 °C"), leader

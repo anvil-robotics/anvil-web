@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { CamerasTab } from './control/CamerasTab'
 import { ControlHeader, ControlTabs, type Tab } from './control/ControlHeader'
 import { DataTab } from './control/DataTab'
+import { HeatTab } from './control/HeatTab'
 import { InfoTab } from './control/InfoTab'
 import { PolicyTab } from './control/PolicyTab'
 import { SimTab } from './control/SimTab'
@@ -21,7 +22,8 @@ import { TeleopTab } from './control/TeleopTab'
  * The Command Center, the one screen: the header with the robot's controls and the health tiles, the one banner for
  * what stopped the robot, then Control, the way
  * the mode drives the robot with the recording beside it, Cameras, at `/cameras`, Robot, at `/info`, or Data, the
- * sessions and episodes on the machine, at `/data`. Control follows the mode: with a policy, its console under the
+ * sessions and episodes on the machine, at `/data`, or Heat, every motor's temperature against its levels, at `/heat`.
+ * Control follows the mode: with a policy, its console under the
  * cameras, or under the sim's world in the sim; else the sim's world in the sim, and on the hardware the cameras or the
  * keyboard's own view. What each reads is the page's health, read once for every page. Any tab fills the screen alone, nothing
  * else on it but the way back, where the way in was: Control and Cameras as the view they show, edge to edge.
@@ -34,7 +36,9 @@ export function ControlCenter() {
       ? 'data'
       : pathname.startsWith('/cameras')
         ? 'cameras'
-        : 'control'
+        : pathname.startsWith('/heat')
+          ? 'heat'
+          : 'control'
   const { glance, joints, reloadWorkcell } = useHealth()
   const { robot } = glance
 
@@ -74,6 +78,8 @@ export function ControlCenter() {
             <CamerasTab glance={glance} fullscreen={fullscreen} idle={idle} />
           ) : tab === 'data' ? (
             <DataTab glance={glance} />
+          ) : tab === 'heat' ? (
+            <HeatTab glance={glance} />
           ) : (
             <InfoTab glance={glance} joints={joints} />
           )}

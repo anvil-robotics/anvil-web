@@ -149,7 +149,21 @@ function control({ glance, disconnected }: HealthInput): Category {
   }
   const protection = robot?.protection
   const action = protection?.action ?? null
-  if (action !== null) {
+  const warning = action === 'warn' ? (protection?.warning ?? null) : null
+  if (warning !== null) {
+    // A temperature warning, numbered: each one reached is a problem of its own, so the next pops up afresh, and the
+    // last before the arms stop is said as red.
+    const warnings = Math.max(protection?.warnings ?? 0, warning)
+    problems.push({
+      key: `control:protection-heat-${warning}`,
+      tone: warning >= warnings && warnings > 1 ? 'bad' : 'warn',
+      text: `Motor heat warning ${warning} of ${warnings}: ${protection?.why ?? 'a motor is heating'}`,
+      detail: `Take the load off it or let it rest. ${
+        protection?.then ? `If it heats on: ${protection.then}.` : 'Past its limit a drive lets go of its joint.'
+      }`,
+      surface: 'notice',
+    })
+  } else if (action !== null) {
     const stopped = stops(action)
     problems.push({
       key: 'control:protection',

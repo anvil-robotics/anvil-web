@@ -31,6 +31,7 @@ export function App() {
         <Route path="/info" element={<ControlCenter />} />
         <Route path="/data" element={<ControlCenter />} />
         <Route path="/cameras" element={<ControlCenter />} />
+        <Route path="/heat" element={<ControlCenter />} />
         <Route path="/sim" element={<Navigate to="/" replace />} />
         <Route
           path="/data/:session/:index"

@@ -186,6 +186,40 @@ describe('the health categories', () => {
     expect(judged({ robot: { ...blind, faults } })('control')?.problems).toEqual([])
   })
 
+  it('number each motor heat warning as its own notice, the last before the arms stop in red, then bannering the park', () => {
+    const heating = (warning: number, then: string) =>
+      ({
+        ...up,
+        protection: {
+          action: 'warn',
+          warning,
+          warnings: 2,
+          why: `left joint_3's windings read ${65 + warning * 5} °C`,
+          then,
+          hot: [],
+          overloaded: [],
+          unwatched: [],
+        },
+      }) as unknown as RobotStatus
+    const first = judged({ robot: heating(1, 'at 75 °C the next warning comes') })('control')
+    expect(first?.problems.map((problem) => [problem.key, problem.tone, problem.surface])).toEqual([
+      ['control:protection-heat-1', 'warn', 'notice'],
+    ])
+    expect(first?.problems[0]?.text).toBe("Motor heat warning 1 of 2: left joint_3's windings read 70 °C")
+    expect(first?.problems[0]?.detail).toContain('If it heats on: at 75 °C the next warning comes.')
+    const second = judged({ robot: heating(2, 'at 80 °C the arms stop and go back to their park pose') })('control')
+    expect(second?.problems.map((problem) => [problem.key, problem.tone])).toEqual([
+      ['control:protection-heat-2', 'bad'],
+    ])
+    const parked = {
+      ...up,
+      protection: { action: 'park', warning: 2, warnings: 2, why: 'hot', hot: [], overloaded: [], unwatched: [] },
+    } as unknown as RobotStatus
+    expect(judged({ robot: parked })('control')?.problems.map((problem) => [problem.key, problem.surface])).toEqual([
+      ['control:protection', 'banner'],
+    ])
+  })
+
   it('warn on Control while the robot runs with joint limits off', () => {
     expect(judged({ robot: up })('control')?.tone).toBe('good')
     const unlimited = { ...up, position_limits: false } as RobotStatus

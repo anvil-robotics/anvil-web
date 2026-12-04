@@ -455,7 +455,11 @@ class MotorProtection(BaseModel):
     while none is, since `since`; `hot` each motor over a temperature level, the nearest its cutoff first, and
     `overloaded` each over a torque level, the nearest its full scale first; `unwatched` each motor it cannot judge,
     which no level protects, and `unwatched_why` those as a person reads them; and `why` the one that asks for
-    `action`, as a person reads it. While `action` is `hold`, `park` or `disable`, nothing new may drive the arms."""
+    `action`, as a person reads it. While `action` is `hold`, `park` or `disable`, nothing new may drive the arms.
+
+    `warning` is how many of the `warnings` temperature levels that only warn the hottest motor is past, counted from
+    the coolest, `None` while it is past none; with `action` `warn`, `why` is that motor, and `then` what happens if it
+    heats on, and at what temperature."""
 
     action: anvil.control.ProtectionAction | None = None
     hot: list[HotMotor] = []
@@ -464,10 +468,13 @@ class MotorProtection(BaseModel):
     unwatched_why: str | None = None
     since: datetime | None = None
     why: str | None = None
+    warning: int | None = None
+    warnings: int = 0
+    then: str | None = None
 
 
 class ProtectionView(BaseModel):
-    """`GET /protection`: the limits motor protection holds the robot to, and the ones the SDK ships, which a field
+    """`GET /protection`: the limits motor protection holds the robot to, and the ones this build ships, which a field
     patched to `null` goes back to."""
 
     limits: ProtectionLimits

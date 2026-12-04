@@ -4994,6 +4994,10 @@ export interface components {
      *     `overloaded` each over a torque level, the nearest its full scale first; `unwatched` each motor it cannot judge,
      *     which no level protects, and `unwatched_why` those as a person reads them; and `why` the one that asks for
      *     `action`, as a person reads it. While `action` is `hold`, `park` or `disable`, nothing new may drive the arms.
+     *
+     *     `warning` is how many of the `warnings` temperature levels that only warn the hottest motor is past, counted from
+     *     the coolest, `None` while it is past none; with `action` `warn`, `why` is that motor, and `then` what happens if it
+     *     heats on, and at what temperature.
      */
     MotorProtection: {
       action?: components['schemas']['ProtectionAction'] | null
@@ -5018,6 +5022,15 @@ export interface components {
       since?: string | null
       /** Why */
       why?: string | null
+      /** Warning */
+      warning?: number | null
+      /**
+       * Warnings
+       * @default 0
+       */
+      warnings: number
+      /** Then */
+      then?: string | null
     }
     /**
      * MountChange
@@ -5632,7 +5645,7 @@ export interface components {
     ProtectionAction: 'warn' | 'hold' | 'park' | 'disable'
     /**
      * ProtectionView
-     * @description `GET /protection`: the limits motor protection holds the robot to, and the ones the SDK ships, which a field
+     * @description `GET /protection`: the limits motor protection holds the robot to, and the ones this build ships, which a field
      *     patched to `null` goes back to.
      */
     ProtectionView: {
@@ -6077,7 +6090,8 @@ export interface components {
        * @default {
        *       "hot": [],
        *       "overloaded": [],
-       *       "unwatched": []
+       *       "unwatched": [],
+       *       "warnings": 0
        *     }
        */
       protection: components['schemas']['MotorProtection']

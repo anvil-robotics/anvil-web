@@ -38,6 +38,9 @@ def test_state_arrives_at_the_rate_asked_and_events_as_they_happen(client: TestC
         assert all(0.0 <= envelope["data"]["gain_ramp"] <= 1.0 for envelope in states)
         grip_m = states[-1]["data"]["grip_m"]
         assert {actuator for actuator, opening_m in enumerate(grip_m) if opening_m is not None} == grippers, grip_m
+        # Each drive's cutoffs, for the page's Heat to scale both temperatures by; the sim's drives state none.
+        cutoffs = states[-1]["data"]["temp_rotor_cutoff_c"], states[-1]["data"]["temp_mos_cutoff_c"]
+        assert [len(each) for each in cutoffs] == [num_actuators, num_actuators], cutoffs
 
         assert client.post(f"{ROBOT}/home").status_code == 202
         deadline_s = time.monotonic() + EVENT_TIMEOUT_S

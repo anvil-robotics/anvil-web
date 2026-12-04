@@ -1,11 +1,22 @@
 import * as Popover from '@radix-ui/react-popover'
-import { Bot, Camera, ChevronDown, Database, Gamepad2, LayoutGrid, OctagonPause, TriangleAlert } from 'lucide-react'
+import {
+  Bot,
+  Camera,
+  ChevronDown,
+  Database,
+  Gamepad2,
+  LayoutGrid,
+  OctagonPause,
+  Thermometer,
+  TriangleAlert,
+} from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { call, client } from '@/api/client'
 import { useNetwork } from '@/api/network'
 import { gapLabel, holdOf, pairLabel, STATE_LABELS, type NearCollision } from '@/api/collisions'
+import { stops } from '@/api/protection'
 import { controlLabel } from '@/api/workcell'
 import { BoxAddress } from '@/components/BoxAddress'
 import { ProblemChip, Version } from '@/components/Header'
@@ -201,15 +212,18 @@ const TABS = [
   { id: 'info', label: 'Robot', to: '/info', Icon: Bot },
   { id: 'cameras', label: 'Cameras', to: '/cameras', Icon: Camera },
   { id: 'data', label: 'Data', to: '/data', Icon: Database },
+  { id: 'heat', label: 'Heat', to: '/heat', Icon: Thermometer },
 ] as const
 
 export type Tab = (typeof TABS)[number]['id']
 
 /**
- * Control, Robot, Cameras and Data, on a bar of their own under the header. The room the bar leaves says what a
- * collision rule acts on, where nothing else is to move.
+ * Control, Robot, Cameras, Data and Heat, on a bar of their own under the header. The room the bar leaves says what a
+ * collision rule acts on, where nothing else is to move. Heat carries a dot while a motor is over a heat level: amber for
+ * a warning, red once the arms were stopped.
  */
 export function ControlTabs({ tab, glance }: { tab: Tab; glance: Glance }) {
+  const heat = glance.robot?.protection.hot.length ? glance.robot.protection.action : null
   return (
     <nav aria-label="Page" className="flex h-11.5 shrink-0 items-end gap-1 border-b border-line bg-card px-3">
       {TABS.map(({ id, label, to, Icon }) => (
@@ -228,6 +242,12 @@ export function ControlTabs({ tab, glance }: { tab: Tab; glance: Glance }) {
           <Icon className="size-4.5" />
           {/* Icons alone in a narrow window, where four names would push full screen off the bar. */}
           <span className="max-sm:sr-only">{label}</span>
+          {id === 'heat' && heat !== null && heat !== undefined && (
+            <span
+              aria-label={stops(heat) ? 'arms stopped by heat' : 'heat warning'}
+              className={cn('size-2 rounded-full', stops(heat) ? 'animate-pulse bg-bad' : 'bg-warn-dot')}
+            />
+          )}
         </Link>
       ))}
       <span className="flex min-w-0 flex-1 justify-end">

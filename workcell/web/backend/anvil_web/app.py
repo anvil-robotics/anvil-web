@@ -2239,8 +2239,8 @@ def patch_protection(patch: Annotated[dict[str, Any], Body()]) -> ProtectionView
     one. `{"temperature": {"levels": []}}` watches no temperature."""
 
     def change(preferences: config.Preferences) -> config.Preferences:
-        wire = json.dumps(merge_patch(target=get_protection().limits, patch=patch))
-        limits = anvil.control.ProtectionLimits.from_json(wire=wire, strict=True)
+        # A field the patch takes away goes back to this build's shipped one, not the SDK's.
+        limits = protection.read(wire=merge_patch(target=get_protection().limits, patch=patch), strict=True)
         robot.set_protection(limits=limits)
         return protection.kept(preferences=preferences, limits=limits)
 

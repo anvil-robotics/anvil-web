@@ -194,6 +194,10 @@ class Robot:
         self.protection = MotorProtection()
         # The SDK's watch judging the loop by the kept limits while the robot is up, made anew as the limits change.
         self._motor_watch: anvil.control.MotorWatch | None = None
+        # The limits that watch holds the motors to, and how many of their temperature warnings each motor's sensor is
+        # past, by actuator and sensor: the watch says the most severe action only, so a second warning is counted here.
+        self._motor_limits: anvil.control.ProtectionLimits | None = None
+        self._heat_warnings: dict[tuple[int, anvil.control.TemperatureSensor], int] = {}
         # The most severe action this trip has had carried out or passed over, `None` between trips, and what the
         # robot last refused one with.
         self._protection_handled: anvil.control.ProtectionAction | None = None
@@ -954,7 +958,8 @@ class Robot:
         """Holds the motors to `limits` from the watch's next look, each level starting over as not tripped; a no-op
         while down, since `up` reads the preferences."""
         if self.robot_config is not None:
-            self._motor_watch = anvil.control.MotorWatch(limits=limits)
+            self._motor_watch, self._motor_limits = anvil.control.MotorWatch(limits=limits), limits
+            self._heat_warnings = {}
 
     def park(self, then_down: bool) -> None:
         """Carries out what a motor protection level that parks asks of the robot that is up: the arms taken from the
@@ -1022,7 +1027,8 @@ class Robot:
     def _watch(self, clearance: anvil.workcell.Clearance, collision_stop: anvil.control.CollisionStop) -> None:
         """Starts the watches, which a stop ends: the arms' clearance, and the motors against the kept limits."""
         self._watches_ended = threading.Event()
-        self._motor_watch = anvil.control.MotorWatch(limits=protection.limits())
+        self._motor_limits = protection.limits()
+        self._motor_watch, self._heat_warnings = anvil.control.MotorWatch(limits=self._motor_limits), {}
         threading.Thread(
             target=self._watch_clearance,
             kwargs={"clearance": clearance, "collision_stop": collision_stop, "ended": self._watches_ended},
@@ -1063,6 +1069,7 @@ class Robot:
         if snapshot is None or watch is None or self.phase in {Phase.STOPPING, Phase.FAILED}:
             return
         status = watch.look(snapshot=snapshot)
+        self._heat_warnings = self._warned(hot=status.hot)
         before, action = self.protection, status.action
         since = before.since if action == before.action else datetime.now(tz=UTC)
         self.protection = self._protection_of(status=status, since=since)
@@ -1083,14 +1090,40 @@ class Robot:
             if before.action is not None:
                 self._hub.event(kind="settings", message="motor protection: every motor is back under its levels")
             return
-        if protection.more_severe(action, than=before.action):
-            does = protection.DOES[action]
-            self._hub.event(kind="fault", message=f"motor protection: {self.protection.why}: {does}")
-            self._recording.event(
-                kind="motor_protection", fields={"action": str(action), "why": self.protection.why or ""}
-            )
+        # A further temperature warning is said too, though it asks for no more than the warning before it did.
+        warning = self.protection.warning if action is anvil.control.ProtectionAction.WARN else None
+        further = warning is not None and warning > (before.warning or 0)
+        severer = protection.more_severe(action, than=before.action)
+        if severer or further:
+            if warning is not None:
+                held = self.protection
+                why = protection.heat_warning(warning=warning, warnings=held.warnings, why=held.why, then=held.then)
+                message = f"motor protection: {why}"
+            else:
+                why = self.protection.why or ""
+                message = f"motor protection: {why}: {protection.DOES[action]}"
+            self._hub.event(kind="fault", message=message)
+            self._recording.event(kind="motor_protection", fields={"action": str(action), "why": why})
+        if severer:
             over = "torque" if self.protection.overloaded else "temperature"
             track(event="Motor Protection Tripped", properties={"action": str(action), "over": over})
+
+    def _warned(self, hot: list[anvil.control.HotMotor]) -> dict[tuple[int, anvil.control.TemperatureSensor], int]:
+        """How many of the temperature warnings each sensor in `hot` is past now, by actuator and sensor, from how many
+        it was past at the last look; one under every level, gone from `hot`, is past none."""
+        limits = self._motor_limits
+        if limits is None:
+            return {}
+        below_cutoff_c = protection.warnings(limits=limits)
+        return {
+            (motor.actuator, motor.sensor): protection.warned(
+                hot=motor,
+                below_cutoff_c=below_cutoff_c,
+                clear_c=limits.temperature.clear_c,
+                was=self._heat_warnings.get((motor.actuator, motor.sensor), 0),
+            )
+            for motor in hot
+        }
 
     def _say_unwatched(self, before: list[UnwatchedMotor]) -> None:
         """Says the motors that can no longer be judged since the last look, and when every one can be again."""
@@ -1120,7 +1153,24 @@ class Robot:
             if over.actuator < len(self.joints)
         ]
         worst = next(((over, arm, joint) for over, arm, joint in named if over.action == status.action), None)
+        # The motor past the most warnings, the nearest its cutoff of those: while the watch only warns, it is the one
+        # said, with what comes next for it.
+        warning, then = None, None
+        warned = [
+            (count, over, arm, joint)
+            for over, arm, joint in named
+            if isinstance(over, anvil.control.HotMotor)
+            and (count := self._heat_warnings.get((over.actuator, over.sensor), 0)) > 0
+        ]
+        if warned:
+            count, over, arm, joint = max(warned, key=lambda each: (each[0], each[1].temp_c - each[1].cutoff_c))
+            warning = count
+            if status.action is anvil.control.ProtectionAction.WARN and self._motor_limits is not None:
+                worst, then = (over, arm, joint), protection.next_level(hot=over, limits=self._motor_limits)
         return MotorProtection(
+            warning=warning,
+            warnings=0 if self._motor_limits is None else len(protection.warnings(limits=self._motor_limits)),
+            then=then,
             action=status.action,
             hot=[
                 HotMotor(arm=arm, joint=joint, **over._asdict())
