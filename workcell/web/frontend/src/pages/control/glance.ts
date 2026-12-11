@@ -111,6 +111,13 @@ export function busyFor(glance: Glance): string | null {
   return null
 }
 
+/** The arms whose CAN link stopped passing frames, while nothing else explains it: a lost card takes its links with it,
+ * and only Recover brings them back. */
+export function stuckLinks(glance: Glance): Schemas['UnreachableLink'][] {
+  if (glance.robot?.sim === true || glance.canCard?.lost) return []
+  return glance.robot?.unreachable_links ?? []
+}
+
 /** Whether the loop runs below its rate, which is what the CAN links carry. */
 export function loopSlow(robot: RobotStatus | undefined): boolean {
   if (!robot?.rate_hz || robot.achieved_hz === null || robot.achieved_hz === undefined) return false
@@ -147,8 +154,8 @@ export function questProblemOf(driver: DriverStatus | null): { stopped: boolean;
   return failing === undefined ? null : { stopped: false, text: `${failing.name}: ${failing.message}` }
 }
 
-/** Problems Robot info's errors explain: the robot's fault, each drive's, a slow loop, a slow or dropping camera and a
- * headset that is not ready. A camera's drops since it opened are history, which the cameras' health judges by
+/** Problems Robot info's errors explain: the robot's fault, each drive's, a slow loop, a slow or dropping camera, a
+ * headset that is not ready, a CAN card off the bus and CAN links that stopped passing frames. A camera's drops since it opened are history, which the cameras' health judges by
  * whether they are rising. */
 export function problemsOf(glance: Glance): number {
   const camera = camerasOf(glance.cameras)
@@ -158,6 +165,7 @@ export function problemsOf(glance: Glance): number {
     (loopSlow(glance.robot) ? 1 : 0) +
     (camera?.slow === true ? 1 : 0) +
     (questProblemOf(glance.driver) === null ? 0 : 1) +
-    (glance.canCard?.lost ? 1 : 0)
+    (glance.canCard?.lost ? 1 : 0) +
+    (stuckLinks(glance).length > 0 ? 1 : 0)
   )
 }

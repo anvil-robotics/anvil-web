@@ -1,8 +1,8 @@
-"""What Anvil support asks of a machine, in one file a customer sends: `GET /system/diagnostics` and `anvil-web
-diagnostics`. The web app's journal and its last lines, the kernel's over the last days whatever the boots between, the
-anvil journal's last days, the CAN links, the USB devices and cameras, the box's check where it has one, the versions
-and the saved workcell and preferences, none of which hold a secret. What a machine lacks, a command or a file, is said
-in the bundle rather than failing it.
+"""What Anvil support asks of a machine, in one file a customer sends: `GET /system/diagnostics`. The web app's journal
+and its last lines, the kernel's over the last days whatever the boots between, the anvil journal's last days, the CAN
+links, the USB devices and cameras, the box's check where it has one, the versions and the saved workcell and
+preferences, none of which hold a secret. What a machine lacks, a command or a file, is said in the bundle rather than
+failing it.
 """
 
 import io
@@ -49,17 +49,15 @@ JOURNAL_DAY = "*.jsonl*"
 COMMAND_TIMEOUT_S = 90
 
 
-def bundle(recent: list[LogLine] | None) -> tuple[str, bytes]:
-    """The bundle's file name and its bytes, a `.tar.gz`. `recent` is the web app's own last log lines, where this runs
-    inside it; the command line has none to give."""
+def bundle(recent: list[LogLine]) -> tuple[str, bytes]:
+    """The bundle's file name and its bytes, a `.tar.gz`. `recent` is the web app's own last log lines."""
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     name = f"anvil-diagnostics-{socket.gethostname()}-{stamp}"
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         _add(archive=archive, name=f"{name}/versions.txt", text=_versions())
-        if recent is not None:
-            text = "".join(f"{line.at.isoformat()} {line.level} {line.logger}: {line.message}\n" for line in recent)
-            _add(archive=archive, name=f"{name}/web-app-recent.txt", text=text)
+        text = "".join(f"{line.at.isoformat()} {line.level} {line.logger}: {line.message}\n" for line in recent)
+        _add(archive=archive, name=f"{name}/web-app-recent.txt", text=text)
         for file_name, command in COMMANDS.items():
             _add(archive=archive, name=f"{name}/{file_name}", text=_run(command=command))
         for file_name, path in FILES.items():

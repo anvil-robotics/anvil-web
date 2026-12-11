@@ -38,7 +38,7 @@ def test_the_bundle_carries_the_anvil_journals_newest_days_and_says_which_it_lef
     for day in ["2026-11-28.jsonl.zst", "2026-11-29.jsonl.zst", "2026-11-30.jsonl.zst", "2026-12-01.jsonl"]:
         (journal / day).write_text(day)
     (journal / "system.lock").touch()
-    _, data = diagnostics.bundle(recent=None)
+    _, data = diagnostics.bundle(recent=[])
 
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         files = {member.name.split("/", 1)[1]: archive.extractfile(member).read().decode() for member in archive}

@@ -7,7 +7,7 @@ import { episodeNow, type Glance } from '@/pages/control/glance'
 
 import { NO_HISTORY } from './cameraHistory'
 import { NO_TRAFFIC } from './canTraffic'
-import { CARD_LOST_DETAIL, categoriesOf, type CategoryId, type HealthInput } from './categories'
+import { CARD_LOST, CARD_LOST_DETAIL, categoriesOf, LINKS_STUCK, type CategoryId, type HealthInput } from './categories'
 import { tilesOf } from './tiles'
 
 const episode = (index: number) => ({
@@ -192,6 +192,18 @@ describe('the health categories', () => {
     expect([answering?.tone, answering?.problems]).toEqual(['good', []])
   })
 
+  it('say a CAN link that stopped passing frames once, on CAN, and give way to a lost card', () => {
+    const state = { status_names: ['CommunicationLoss'], status_faults: [false] } as unknown as StateData
+    const motors = [{ actuator: 0, arm: 'arm', joint: 'joint_1' }]
+    const health = new Map([[0, 'unreachable' as const]])
+    const robot = { ...up, unreachable_links: [{ arm: 'arm', interface: 'can1' }] } as RobotStatus
+    const stuck = judged({ robot, saved: workcell([]), state, motors, health })
+    expect(stuck('can')?.problems.map((problem) => [problem.key, problem.surface])).toEqual([[LINKS_STUCK, 'banner']])
+    expect(stuck('motors')?.problems).toEqual([])
+    const lost = judged({ robot, canCard: { address: '0000:03:00.0', lost: 'off the bus' } })('can')
+    expect(lost?.problems.map((problem) => problem.key)).toEqual([CARD_LOST])
+  })
+
   it('warn on Control of each check the robot started despite with strict start off', () => {
     const despite = { ...up, started_despite: ['left gripper: J8 (slave 0x08) did not answer'] } as RobotStatus
     const control = judged({ robot: despite })('control')
@@ -208,7 +220,7 @@ describe('the health categories', () => {
     expect(control?.problems.map((problem) => [problem.key, problem.surface])).toEqual([
       ['control:protection-unwatched', 'notice'],
     ])
-    expect(control?.problems[0]?.detail).toContain(why)
+    expect(control?.problems[0]?.detail).toContain(why.replace('joint_2', 'J2'))
     // Its silence is the motors' fault, which a banner says: not being watched follows from it, and is not said again.
     const faults = [{ actuator: 1, arm: 'left', joint: 'joint_2', status: 'CommunicationLoss' }]
     expect(judged({ robot: { ...blind, faults } })('control')?.problems).toEqual([])

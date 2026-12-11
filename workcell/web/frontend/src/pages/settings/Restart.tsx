@@ -1,14 +1,13 @@
 import { call, client } from '@/api/client'
 import { ErrorNote } from '@/components/ErrorNote'
 import { Button } from '@/components/ui/Button'
-import { Card, CardLabel } from '@/components/ui/Card'
 import { useAction } from '@/lib/useAction'
 
 // How long the restarted web app gets to answer again before the page stops waiting for it.
 const RESTART_TIMEOUT_MS = 60_000
 const POLL_MS = 500
 
-/** Restarts the web app, then loads this page afresh from the one that comes back. */
+/** A row that restarts the web app, then loads this page afresh from the one that comes back. */
 export function Restart() {
   const action = useAction()
 
@@ -19,11 +18,10 @@ export function Restart() {
     })
 
   return (
-    <Card className="gap-3">
+    <div className="flex flex-col gap-3 p-5">
       <div className="flex items-start justify-between gap-6">
         <div className="flex flex-col gap-1">
-          <CardLabel>Restart</CardLabel>
-          <span className="text-[17px] font-semibold">Restart the web app</span>
+          <span className="font-semibold">Restart the web app</span>
           <p className="max-w-150 text-sm leading-5 text-muted">
             Stops anvil-web and starts it again, which takes a few seconds, so the robot must be deactivated.
           </p>
@@ -33,7 +31,7 @@ export function Restart() {
         </Button>
       </div>
       <ErrorNote error={action.error} />
-    </Card>
+    </div>
   )
 }
 

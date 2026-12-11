@@ -23,6 +23,7 @@ SNAPSHOT = SimpleNamespace(
     q=[0.1, 0.2, 0.3],
     measured=[True, False, True],
     driven=[True, True, True],
+    unreachable=[False, False, False],
     trace=None,
     arms=[],
 )

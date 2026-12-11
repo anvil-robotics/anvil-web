@@ -13,7 +13,8 @@ import { Spinner } from '@/components/ui/Spinner'
 import { Switch } from '@/components/ui/Switch'
 import { useHealth } from '@/health/context'
 import { useAction } from '@/lib/useAction'
-import { cn } from '@/lib/utils'
+import { cn, shortJoints } from '@/lib/utils'
+import { jointLabel } from '@/pages/control/glance'
 import { armLabel, useLoaded } from '@/pages/robot-info/data'
 
 import { useZeroing } from './useZeroing'
@@ -596,7 +597,7 @@ function SequenceReport({ sequence, wire }: { sequence: Sequence; wire?: Workcel
       {stopped !== null && (
         <Card className="gap-1.5 border-2 border-warn/40" role="alert" data-testid="zeroing-stopped">
           <span className="text-[15px] font-semibold">
-            Stopped at {armLabel(wire, stopped.arm).toLowerCase()}: {stopped.why}
+            Stopped at {armLabel(wire, stopped.arm).toLowerCase()}: {shortJoints(stopped.why)}
           </span>
           {unstarted.length > 0 && (
             <span className="text-sm text-muted">
@@ -688,7 +689,8 @@ export function Sweep({
       </RunHead>
       {unarmed.map((joint) => (
         <p key={String(joint.joint)} className="text-sm text-bad-ink">
-          {String(joint.joint)} did not go limp: {String((joint.armed as { error: string }).error)}
+          {jointLabel(String(joint.joint))} did not go limp:{' '}
+          {shortJoints(String((joint.armed as { error: string }).error))}
         </p>
       ))}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -700,7 +702,7 @@ export function Sweep({
           return (
             <div key={joint.joint} className="flex flex-col gap-1.5 rounded-md bg-surface px-3.5 py-2.5">
               <div className="flex items-center gap-2 text-sm">
-                <span className="font-semibold">{joint.joint}</span>
+                <span className="font-semibold">{jointLabel(joint.joint)}</span>
                 <span className="font-mono text-muted">
                   {read ? `${read.current_deg >= 0 ? '+' : ''}${read.current_deg.toFixed(0)}°` : '—'}
                 </span>
@@ -789,7 +791,7 @@ export function Auto({
         >
           {phase === 'running' && 'Keep clear. Hold stops it where it is, torque on.'}
           {phase === 'finished' && 'The arm is back at rest. Save to write its new zero.'}
-          {phase === 'held' && (progress?.why ?? 'Support the arm before letting go.')}
+          {phase === 'held' && shortJoints(progress?.why ?? 'Support the arm before letting go.')}
         </RunHead>
       )}
       {progress && phase !== 'ready' && (
@@ -854,20 +856,20 @@ export function Outcomes({ title, outcomes, note }: { title: string; outcomes: O
         {read.map((joint) => (
           <span
             key={joint.joint}
-            title={joint.why || undefined}
+            title={shortJoints(joint.why) || undefined}
             className={cn(
               'flex items-center gap-1 rounded-[6px] px-2 py-1 text-[13px] font-semibold',
               joint.ok ? 'bg-ok-bg text-ok-ink' : 'bg-warn-bg text-warn'
             )}
           >
             {joint.ok ? <Check className="size-3.5" /> : <X className="size-3.5" />}
-            {joint.joint}
+            {jointLabel(joint.joint)}
           </span>
         ))}
       </div>
       {failed.map((joint) => (
         <span key={joint.joint} className="text-sm text-muted">
-          {joint.joint}: {joint.why || 'not zeroed'}
+          {jointLabel(joint.joint)}: {shortJoints(joint.why) || 'not zeroed'}
         </span>
       ))}
       {note !== undefined && <span className="text-sm text-muted">{note}</span>}

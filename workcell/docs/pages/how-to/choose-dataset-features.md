@@ -15,7 +15,8 @@ or as a feature of its own; or change which channel is the action, and which cam
    frame, its sources one after another: the [`Joints`][anvil.recorder.Joints] measured or commanded, and the
    [`Fields`][anvil.recorder.Fields] of a channel, each by its dotted path. A
    [`VideoFeature`][anvil.recorder.VideoFeature] is one camera under a name of yours; a camera no feature shows is not
-   encoded.
+   encoded. An [`InterventionFeature`][anvil.recorder.InterventionFeature] says whether teleop drove each frame,
+   rather than a policy, as LeRobot's DAgger marks a person's corrections.
 3. **Export with them.** [`DatasetExport`][anvil.recorder.DatasetExport] takes the list as `features`, in the order
    the dataset's columns are written, and refuses one the episodes cannot fill as it is made, before any video is
    encoded.
@@ -26,6 +27,7 @@ or as a feature of its own; or change which channel is the action, and which cam
 | keep your sensor a feature of its own | another `VectorFeature`, e.g. `key="observation.wrench"`, whose one source is the `Fields` |
 | make the action something other than the joints commanded | an `action` whose source is a `Fields` of the channel that holds it, e.g. `/controller/ee_pose/command` with `paths=["arms.pose.position", "arms.pose.orientation"]` |
 | leave a camera out, or rename it | the list without its `VideoFeature`, or with another `key` |
+| leave out who drove each frame | the list without its `InterventionFeature` |
 
 LeRobot's policies read `observation.state` and `action` by those names, and take `observation.images.<name>` as an
 image; a feature under any other name is in the dataset, and reaches a policy only once the policy is configured to

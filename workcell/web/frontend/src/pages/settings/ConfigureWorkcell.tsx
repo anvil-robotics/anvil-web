@@ -1,5 +1,5 @@
 import { Download, Move3d, RotateCw, TriangleAlert } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
 
 import { isLive } from '@/api/motors'
 import {
@@ -15,6 +15,7 @@ import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/Button'
 import { Card, CardLabel } from '@/components/ui/Card'
 import { useHealth } from '@/health/context'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 
 import type { Tone } from '../robot-info/clearance'

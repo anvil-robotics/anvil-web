@@ -1,10 +1,11 @@
 import { Check, CircleAlert } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
 import { Link } from 'react-router'
 
 import { isProblem, summarize } from '@/api/findings'
 import { ErrorNote } from '@/components/ErrorNote'
 import { Button } from '@/components/ui/Button'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 
 import { CanReading } from './CanReading'

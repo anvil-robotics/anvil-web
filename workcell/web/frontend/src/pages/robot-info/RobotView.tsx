@@ -1,5 +1,5 @@
 import { History, ScanSearch, Square } from 'lucide-react'
-import { Suspense, lazy, useMemo, type ReactNode } from 'react'
+import { Suspense, useMemo, type ReactNode } from 'react'
 
 import { call, client, type RobotStatus } from '@/api/client'
 import { useExperimental } from '@/api/experimental'
@@ -12,7 +12,8 @@ import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { useHealth } from '@/health/context'
-import { cn } from '@/lib/utils'
+import { lazy } from '@/lib/lazy'
+import { cn, shortJoints } from '@/lib/utils'
 
 import type { Glance } from '../control/glance'
 import type { FrustumCamera } from './cameraFrustums'
@@ -117,7 +118,7 @@ export function RobotView({
               size="sm"
               className="absolute right-2.5 bottom-2.5 z-10 bg-card/85"
               onClick={replay.frame ? replay.stop : replay.play}
-              title={`The ${clipLengthS(replay.clip).toFixed(1)} s before ${replay.clip.why}, at ${new Date(replay.clip.at).toLocaleTimeString()}`}
+              title={`The ${clipLengthS(replay.clip).toFixed(1)} s before ${shortJoints(replay.clip.why)}, at ${new Date(replay.clip.at).toLocaleTimeString()}`}
             >
               {replay.frame ? <Square className="size-4" /> : <History className="size-4" />}
               {replay.frame ? 'Stop the replay' : 'Replay the fault'}
@@ -125,7 +126,7 @@ export function RobotView({
           )}
           {replay.clip && replay.frame && (
             <span className="absolute right-2.5 bottom-14 left-2.5 z-10 rounded-sm bg-card/85 px-2 py-1 text-xs text-ink">
-              {replay.frame.beforeS.toFixed(1)} s before {replay.clip.why}, at{' '}
+              {replay.frame.beforeS.toFixed(1)} s before {shortJoints(replay.clip.why)}, at{' '}
               {new Date(replay.clip.at).toLocaleTimeString()}
             </span>
           )}
@@ -309,7 +310,7 @@ function Connections({
         <span
           className="text-[13px] leading-[18px] text-bad-ink"
           title={report.report.findings
-            .map((finding) => `${severityLabel(finding.severity)} · ${finding.subject}: ${finding.detail}`)
+            .map((finding) => shortJoints(`${severityLabel(finding.severity)} · ${finding.subject}: ${finding.detail}`))
             .join('\n')}
         >
           {report.report.summary}

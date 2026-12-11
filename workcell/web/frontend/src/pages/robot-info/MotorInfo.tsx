@@ -1,4 +1,4 @@
-import { Cable } from 'lucide-react'
+import { ListTree } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
 import { ApiError, call, client, type Schemas } from '@/api/client'
@@ -42,6 +42,15 @@ const ROBOT_TYPES: Record<NameRecord['robot_type'], string> = {
 const ROLE_BEARING_JOINT = 8
 // `CTRL_MODE`, as the codec's `ControlMode` numbers it.
 const CONTROL_MODES: Record<number, string> = { 1: 'MIT', 2: 'Position–velocity', 3: 'Velocity', 4: 'Torque–position' }
+// The same modes as a scan's readiness check names them.
+const CHECKED_MODES: Record<string, string> = {
+  mit: CONTROL_MODES[1]!,
+  posvel: CONTROL_MODES[2]!,
+  vel: CONTROL_MODES[3]!,
+  torquepos: CONTROL_MODES[4]!,
+}
+// A zero timeout holds the last command for as long as the motor is powered, which is what we ship.
+const NO_TIMEOUT = 'None: holds its last command'
 // The registers worth a line of their own, by readable name, with their unit.
 const LIMITS: [string, string, string][] = [
   ['position_limit', 'Position full scale', 'rad'],
@@ -63,8 +72,12 @@ function shown(value: Read<number | string | null> | undefined): string {
   return Number.isInteger(value.ok) ? String(value.ok) : String(Number(value.ok.toPrecision(6)))
 }
 
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+/** When something was read: the time, with the date for any day but today. */
+function when(iso: string): string {
+  const at = new Date(iso)
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (at.toDateString() === new Date().toDateString()) return time
+  return `${time} on ${at.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`
 }
 
 function Facts({ title, rows }: { title: string; rows: [string, React.ReactNode][] }) {
@@ -116,26 +129,42 @@ function identityRows(identity: Identity): [string, React.ReactNode][] {
   return rows
 }
 
-/** Where what is shown of the drive came from, or what reading it would take. */
-function readNote(details: Schemas['MotorDetails'] | undefined, down: boolean, unavailable: boolean): string {
+/** Where the full details shown came from, or what reading them does and takes. */
+function readNote(details: Schemas['MotorDetails'] | undefined, down: boolean): string {
   if (details !== undefined) {
-    const when = `Read over CAN at ${clock(details.read_at)}${details.kept ? ', before the robot was activated' : ''}`
-    return `${when} · ${details.interface}, slave 0x${details.slave_id.toString(16).padStart(2, '0')}`
+    const read = `Read from the motor at ${when(details.read_at)}${details.kept ? ', before the robot was activated' : ''}`
+    return `${read} · ${details.interface}, CAN ID 0x${details.slave_id.toString(16).padStart(2, '0').toUpperCase()}`
   }
-  if (down) {
-    return 'Its identity record, firmware and limits are stored on the drive, not on this computer: reading them sends it CAN requests. Nothing on the drive changes.'
-  }
-  if (unavailable) {
-    return 'Not read before the robot was activated. Reading sends the drive CAN requests, and the active robot holds the CAN interface: Deactivate, then read it.'
-  }
-  return 'Looking for what was read before the robot was activated…'
+  const what = 'its identity, firmware, limits and every setting stored on it'
+  return down
+    ? `Asks this motor for ${what}. Nothing on the motor changes.`
+    : `Asks this motor for ${what}, which it can only answer while the robot is deactivated: Deactivate, then read them.`
+}
+
+/** What the latest readiness check read of the motor: less than the full details, and nothing more asked of it. */
+function checkedRows(checked: Schemas['CheckedMotor']): [string, React.ReactNode][] {
+  const { motor } = checked
+  if (motor === null) return [['Motor', 'Did not answer']]
+  return [
+    ['Firmware', motor.firmware ?? '—'],
+    ['Identity', motor.record ?? 'None read'],
+    ...(motor.uuid
+      ? [['UUID', <span className="font-mono text-[13px]">{motor.uuid}</span>] as [string, React.ReactNode]]
+      : []),
+    ['Control mode', motor.mode === null ? '—' : (CHECKED_MODES[motor.mode] ?? motor.mode)],
+    [
+      'Command timeout',
+      motor.timeout_ms === null ? '—' : motor.timeout_ms === 0 ? NO_TIMEOUT : `${motor.timeout_ms} ms`,
+    ],
+  ]
 }
 
 /**
  * One motor's identity record and registers, read only: what support asks for, without a terminal. `live` comes first,
- * what the loop reads of it now. The rest is asked of the drive over CAN, which only a robot that is `down` leaves free:
- * a button asks, so that it is plain a request goes out, and an active robot shows what was read before it came up.
- * The sim's motors have no drive to read, so there `live` is all.
+ * what the loop reads of it now. Then what the latest readiness check read of it, which costs the drive nothing more.
+ * The full details are asked of the drive, which only a robot that is `down` leaves free: a button asks, so that it is
+ * plain a request goes out, and an active robot shows what was read before it came up. The sim's motors have no drive
+ * to read, so there `live` is all.
  */
 export function MotorInfo({
   arm,
@@ -158,6 +187,13 @@ export function MotorInfo({
   )
   // With the robot up the backend answers from what it kept, no CAN request made, so that is asked for unprompted.
   const kept = useLoaded<Schemas['MotorDetails']>(sim || down ? null : load)
+  // Asked again as the robot comes up or goes down, which changes the check there is to show.
+  const loadChecked = useCallback(
+    () => call(client.GET('/api/v1/motors/{arm}/{joint}/checked', { params: { path: { arm, joint } } })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `down` is why it is asked again
+    [arm, joint, down]
+  )
+  const checked = useLoaded(sim ? null : loadChecked).value ?? null
   const [asked, setAsked] = useState<{ details?: Schemas['MotorDetails']; error: unknown; asking: boolean }>({
     error: null,
     asking: false,
@@ -182,26 +218,31 @@ export function MotorInfo({
       {sim ? null : (
         <section className="flex flex-col gap-2 border-t border-line pt-4" data-testid="motor-read">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-base font-semibold">Read from the drive</h3>
+            <h3 className="text-base font-semibold">Full details</h3>
             <Button
               size="sm"
               disabled={!down || asked.asking}
               onClick={ask}
-              title="Sends CAN requests to this motor's drive for its identity record and every register; changes nothing on it"
+              title={
+                down
+                  ? 'Asks this motor for its identity, firmware, limits and every setting; changes nothing on it'
+                  : 'Deactivate the robot to read this motor’s full details'
+              }
             >
-              {asked.asking ? <Spinner className="size-4" /> : <Cable className="size-4" />}
-              {details === undefined ? 'Read over CAN' : 'Read again over CAN'}
+              {asked.asking ? <Spinner className="size-4" /> : <ListTree className="size-4" />}
+              {details === undefined ? 'Read full details' : 'Read again'}
             </Button>
           </div>
-          <p className="text-[15px] text-ink-2">
-            {asked.asking ? 'Asking the drive over CAN…' : readNote(details, down, unavailable)}
-          </p>
+          <p className="text-[15px] text-ink-2">{asked.asking ? 'Reading from the motor…' : readNote(details, down)}</p>
           {!down && details !== undefined && (
-            <p className="text-sm text-muted">
-              The active robot holds the CAN interface, so this cannot be read again until you Deactivate.
-            </p>
+            <p className="text-sm text-muted">To read them again, Deactivate the robot first.</p>
           )}
         </section>
+      )}
+      {checked !== null && details === undefined && !asked.asking && (
+        <div data-testid="motor-checked">
+          <Facts title={`From the last check, at ${when(checked.checked_at)}`} rows={checkedRows(checked)} />
+        </div>
       )}
       {sim || asked.asking ? null : error !== null && error !== undefined && !unavailable ? (
         <ErrorNote error={error} />
@@ -227,8 +268,7 @@ export function MotorInfo({
             title="Limits"
             rows={LIMITS.map(([name, label, unit]) => {
               const text = shown(byName.get(name))
-              // A zero timeout holds the last command for as long as the motor is powered, which is what we ship.
-              if (name === 'timeout' && text === '0') return [label, 'None: holds its last command']
+              if (name === 'timeout' && text === '0') return [label, NO_TIMEOUT]
               return [label, text === '—' || unit === '' ? text : `${text} ${unit}`]
             })}
           />

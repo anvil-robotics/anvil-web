@@ -69,3 +69,25 @@ def test_a_motor_read_while_down_is_kept_for_while_the_robot_is_up(client: TestC
 
     unread = client.get(_url(client=client, joint="joint_2"))
     assert (unread.status_code, unread.json()["code"]) == (409, "robot_up")
+
+
+def test_what_a_scan_read_of_a_motor_is_kept_with_when(client: TestClient) -> None:
+    """The drive that answered at the joint's own address on its arm's link, a joint whose drive did not answer said as
+    such, and nothing before any scan: the page shows this without asking the drive again."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from anvil_web import app  # noqa: PLC0415  imported once the test home is in place
+
+    arm = client.get("/api/v1/workcell").json()["robot"]["arms"][0]
+    first, second = arm["description"]["joints"][:2]
+    assert client.get(f"{_url(client=client, joint=first['name'])}/checked").json() is None
+
+    answered = {"slave": first["slave_id"], "master": first["master_id"], "firmware": "5017", "record": None}
+    unread = dict.fromkeys(("mode", "timeout_ms", "status", "position_deg", "temp_mos_c", "temp_rotor_c"))
+    hardware = [{"arm": arm["name"], "bus": "follower_l", "interface": "can0", "motors": [answered | unread]}]
+    app.motor_details.note_scan(report=SimpleNamespace(hardware=hardware))
+
+    checked = client.get(f"{_url(client=client, joint=first['name'])}/checked").json()
+    assert (checked["interface"], checked["motor"]["firmware"]) == ("can0", "5017")
+    silent = client.get(f"{_url(client=client, joint=second['name'])}/checked").json()
+    assert (silent["checked_at"], silent["motor"]) == (checked["checked_at"], None)

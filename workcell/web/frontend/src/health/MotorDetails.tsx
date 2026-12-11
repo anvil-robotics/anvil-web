@@ -94,21 +94,34 @@ function interfaceOf(report: HardwareReport | undefined, arm: string): string | 
   )
 }
 
-/** What drives an arm, beside its name: the program while it has the arms, else what the driver says of it, the
- * Quest's clutch state, whether a follower follows, or whether it floats free. */
-function armState(driver: DriverStatus | null, program: boolean, arm: string): string | null {
-  if (program) return 'program'
+/** What drives an arm, and what it is doing with it. */
+interface ArmDriver {
+  driver: string
+  state: string | null
+  /** The operator has to act before the driver moves the arm again. */
+  blocked: boolean
+}
+
+/** What drives an arm, beside its name: the program while it has the arms, else the driver and what it says of the
+ * arm, the Quest's clutch state, whether a follower follows, or whether it floats free. */
+function armDriver(driver: DriverStatus | null, program: boolean, arm: string): ArmDriver | null {
+  if (program) return { driver: 'Program', state: 'driving', blocked: false }
   if (driver === null) return null
-  if (driver.kind === 'episode_replay') return 'replay'
-  if (driver.kind === 'float') return driver.status.floating ? 'floating' : null
-  if (driver.kind === 'keyboard') return driver.status.driven === arm ? 'keys' : null
+  if (driver.kind === 'episode_replay') return { driver: 'Replay', state: 'driving', blocked: false }
+  if (driver.kind === 'float')
+    return driver.status.floating ? { driver: 'Floating', state: null, blocked: false } : null
+  if (driver.kind === 'keyboard') {
+    return driver.status.driven === arm ? { driver: 'Keyboard', state: 'driving', blocked: false } : null
+  }
   if (driver.kind === 'leader_follower') {
     const follower = driver.status.followers.find((one) => one.name === arm)
-    return follower === undefined ? null : follower.lag_rad === null ? 'not following' : 'following'
+    if (follower === undefined) return null
+    return { driver: 'Leader arm', state: follower.lag_rad === null ? 'not following' : 'following', blocked: false }
   }
   const quest = driver.status.arms.find((one) => one.name === arm)
   if (quest?.state === undefined || quest.state === null) return null
-  return { idle: 'idle', anchoring: 'engaging', driving: 'driving', reclutch: 'release the clutch' }[quest.state]
+  const state = { idle: 'idle', anchoring: 'engaging', driving: 'driving', reclutch: 'release the clutch' }[quest.state]
+  return { driver: 'Quest', state, blocked: quest.state === 'reclutch' }
 }
 
 /**
@@ -179,7 +192,7 @@ export function MotorDetails({
           key={arm}
           label={armLabel(saved, arm)}
           interfaceName={sim ? null : interfaceOf(hardware.report, arm)}
-          drivenBy={armState(driver, robot?.policy?.driving === 'policy', arm)}
+          drivenBy={armDriver(driver, robot?.policy?.driving === 'policy', arm)}
           motors={motors.filter((motor) => motor.arm === arm)}
           saved={saved}
           readings={readings}
@@ -369,7 +382,7 @@ function ArmTable({
 }: {
   label: string
   interfaceName: string | null
-  drivenBy: string | null
+  drivenBy: ArmDriver | null
   motors: Motor[]
   saved: WorkcellWire | null | undefined
   readings: Readings | null
@@ -399,8 +412,14 @@ function ArmTable({
           <span className="truncate text-[15px] font-semibold">{label}</span>
           {interfaceName !== null && <span className="font-mono text-xs text-muted">{interfaceName}</span>}
           {drivenBy !== null && (
-            <span className={cn('text-xs', drivenBy === 'release the clutch' ? 'text-bad-ink' : 'text-muted')}>
-              {drivenBy}
+            <span
+              className={cn(
+                'shrink-0 rounded-[5px] border px-1.5 py-px text-xs',
+                drivenBy.blocked ? 'border-bad-line bg-bad-bg text-bad-ink' : 'border-line bg-card text-muted'
+              )}
+            >
+              <span className={cn('font-semibold', !drivenBy.blocked && 'text-ink')}>{drivenBy.driver}</span>
+              {drivenBy.state !== null && ` · ${drivenBy.state}`}
             </span>
           )}
         </span>

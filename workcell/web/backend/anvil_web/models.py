@@ -248,6 +248,15 @@ class JointFault(BaseModel):
     status: str
 
 
+class UnreachableLink(BaseModel):
+    """An arm whose CAN link has stopped passing frames, as `anvil.control.Snapshot.unreachable` says: its adapter
+    dropped off the bus, or its drives lost power. `interface` is the link the arm is on, e.g. `can0`. `POST
+    /robot/restart-links` restarts it."""
+
+    arm: str
+    interface: str
+
+
 class KeepOutBox(RequestBody):
     """A box in the workcell the robot is kept out of, as `anvil.workcell.KeepOutBox` states it: square to the robot
     URDF's root frame, `center_m` its middle and `size_m` its length along each of that frame's axes."""
@@ -662,7 +671,9 @@ class RobotStatus(BaseModel):
     `achieved_hz` is the loop's ticks per second averaged since the robot came up, not its rate now. Those numbers,
     `t_ns`, `tcp` and `q_rad` are the tick the robot failed on, not live, while `fault_tick` is true.
     `guards_fired_since_activation` is a bitmask, bit n for actuator n as `q_rad` orders them, of the actuators a guard
-    clamped since the active controller took over; `guards_fired_since_activation_joints` names the same actuators."""
+    clamped since the active controller took over; `guards_fired_since_activation_joints` names the same actuators.
+    `unreachable_links` is each arm whose CAN link has stopped passing frames, so nothing reaches its drives, which
+    hold their last command, until `POST /robot/restart-links` restarts it."""
 
     phase: Phase
     homed: bool
@@ -684,6 +695,7 @@ class RobotStatus(BaseModel):
     t_ns: int | None = None
     fault_tick: bool = False
     faults: list[JointFault] = []
+    unreachable_links: list[UnreachableLink] = []
     error: str | None = None
     started_despite: list[str] = []
     started_with: list[str] = []
@@ -1517,7 +1529,8 @@ class SystemInfo(BaseModel):
 class SoftwareStatus(BaseModel):
     """`GET /system/software`: the anvil-web and anvil-robotics releases this machine runs; the newest anvil-web on
     PyPI, and the newest anvil-robotics the installed anvil-web runs on, each `None` until PyPI answers; whether this
-    machine runs a beta, which makes those and the update take betas in; whether an update is running now; what to run
+    machine runs a beta, which makes those and the update take betas in; whether an update is running now, `None` where
+    systemd did not answer whether its unit runs, as it can while the update keeps systemd busy; what to run
     instead of the Update button, for a web app installed some other way than `uv tool`; whether the update takes the
     user's password, which it does where the web app is a service on a machine set up before setup let it update without
     one; and the last lines of the last update's output."""
@@ -1528,7 +1541,7 @@ class SoftwareStatus(BaseModel):
     sdk_latest: str | None
     update_available: bool
     betas: bool
-    updating: bool
+    updating: bool | None
     command: str | None
     needs_password: bool
     log: list[str]
@@ -1586,12 +1599,12 @@ class HostSetupRequest(RequestBody):
 
 
 class RemoteSupport(BaseModel):
-    """`GET /system/remote-support`: whether remote support is installed on this box, starts with it, and runs now. It
-    is how Anvil reaches the box to help."""
+    """`GET /system/remote-support`: whether remote support is installed on this box, starts with it, and runs now,
+    the last two `None` where systemd did not answer. It is how Anvil reaches the box to help."""
 
     installed: bool
-    enabled: bool
-    active: bool
+    enabled: bool | None
+    active: bool | None
 
 
 class RemoteSupportChange(RequestBody):
@@ -1712,6 +1725,7 @@ class ErrorCode(StrEnum):
     GLOVES_NOT_READY = "gloves_not_ready"
     IN_USE = "in_use"
     LINKS_HELD = "links_held"
+    LINKS_PASSING = "links_passing"
     MOTOR_PROTECTION = "motor_protection"
     NO_BURN_IN = "no_burn_in"
     NO_CAMERAS = "no_cameras"
@@ -1738,9 +1752,12 @@ class ErrorCode(StrEnum):
     NOTHING_DRIVING = "nothing_driving"
     PAUSED = "paused"
     POLICY_DRIVING = "policy_driving"
+    RESTART_FAILED = "restart_failed"
     ROBOT_UP = "robot_up"
     RUNNING = "running"
+    STILL_UNREACHABLE = "still_unreachable"
     STOPPING = "stopping"
+    UP_TO_DATE = "up_to_date"
     UPDATING = "updating"
     # 413
     TOO_LARGE = "too_large"
@@ -1873,6 +1890,7 @@ class SurveyedMotor(BaseModel):
     master: int
     firmware: str | None
     record: str | None
+    uuid: str | None = None
     mode: str | None
     timeout_ms: int | None
     status: str | None
@@ -2007,6 +2025,15 @@ class HardwareReport(BaseModel):
     links: list[CanLink] | None = None
     aliased: list[str] | None = None
     error: str | None = None
+
+
+class CheckedMotor(BaseModel):
+    """`GET /motors/{arm}/{joint}/checked`: what the latest readiness check read of one motor, and when. `motor` is
+    `None` for one that did not answer it, `interface` for an arm it placed on no link."""
+
+    checked_at: datetime
+    interface: str | None
+    motor: SurveyedMotor | None
 
 
 class MotorDetails(BaseModel):

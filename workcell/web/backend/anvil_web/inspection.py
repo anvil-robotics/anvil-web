@@ -171,7 +171,7 @@ def _decoded(units: list[bytes]) -> bytes:
     if shutil.which("ffmpeg") is None:
         message = (
             "the episode is compressed, and ffmpeg is not on PATH to decode it: POST /system/setup/ffmpeg "
-            "(Settings › Data) sets it up, as does `anvil-robotics setup-ffmpeg`"
+            "(Settings › Data) sets it up"
         )
         raise ApiError(status_code=503, code="no_ffmpeg", message=message)
     command = [

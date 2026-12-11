@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
 
 import { type AxisLock, type LockAxis, LOCK_AXES, type LockFrame } from '@/api/teleop'
 import { Loading } from '@/components/Loading'
 import { useHealth } from '@/health/context'
 import { AXIS_COLORS } from '@/lib/axes'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 
 // three.js and the URDF loader are most of the page's weight; only the 3D view needs them.

@@ -68,6 +68,7 @@ class LiveValues(griffe.Extension):
         self._module(module=pkg)
 
     def _module(self, module: griffe.Module) -> None:
+        live_names = vars(_live(module))
         for member in module.members.values():
             if member.is_alias:
                 continue
@@ -75,7 +76,8 @@ class LiveValues(griffe.Extension):
                 self._module(module=member)
             elif member.is_class:
                 self._class(cls=member)
-            elif member.is_attribute:
+            # A name bound only under `if __name__ == "__main__":` is in the source and not in the module imported.
+            elif member.is_attribute and member.name in live_names:
                 member.value = _literal(_live(member))
 
     def _class(self, cls: griffe.Class) -> None:

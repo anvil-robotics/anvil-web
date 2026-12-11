@@ -89,8 +89,8 @@ UP_MARKER_PATH = Path.home() / ".anvil" / "up"
 RECORDING_MARKER_PATH = Path.home() / ".anvil" / "recording"
 # Kept from an update's start, holding the releases it updated from: found at startup, it says whether the update took.
 UPDATE_MARKER_PATH = Path.home() / ".anvil" / "updating"
-# Where faulthandler dumps every thread's stack as a signal kills the backend, for `anvil-web report-exit` to report, or
-# the next start where nothing did; emptied at every start.
+# Where faulthandler dumps every thread's stack as a signal kills the backend, for `errors.exited` to report, or the
+# next start where nothing did; emptied at every start.
 CRASH_TRACE_PATH = Path.home() / ".anvil" / "crash-trace"
 # The world a robot brought up in the sim stands in, its cameras rendered there, set up as it is first wanted in the
 # preferences' `sim_scene`. Whether the robot comes up in it is the preferences' `sim`; `anvil-web serve --sim-server`
@@ -371,7 +371,15 @@ class VideoFeature(BaseModel, extra="forbid"):
     camera: str
 
 
-type ExportFeature = Annotated[VectorFeature | VideoFeature, Field(discriminator="kind")]
+class InterventionFeature(BaseModel, extra="forbid"):
+    """A feature of a LeRobot dataset holding whether teleop drove the arms at each frame, rather than a policy, as
+    `anvil.recorder.InterventionFeature` states one: its name in the dataset, `intervention` as LeRobot names it."""
+
+    kind: Literal["intervention"]
+    key: str
+
+
+type ExportFeature = Annotated[VectorFeature | InterventionFeature | VideoFeature, Field(discriminator="kind")]
 
 
 class Preferences(BaseModel, extra="forbid"):
@@ -456,7 +464,7 @@ class Preferences(BaseModel, extra="forbid"):
     udcap_gloves: bool = False
     glove_calibrations: dict[str, GloveCalibration] = {}
     view_reach_envelope: bool = False
-    view_tint: Tint = Tint.TORQUE
+    view_tint: Tint = Tint.OFF
     view_target_ghost: bool = True
     view_clamp_flash: bool = False
     view_gripper_trails: bool = False

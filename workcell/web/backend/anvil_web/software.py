@@ -1,6 +1,9 @@
 """What this machine runs and the newest on PyPI, the update between them, and remote support. `GET /system/software`,
-`GET /system/software/beta`, `POST /system/software/update`, `/system/remote-support`, and `anvil-web update`, the
-update's command line.
+`POST /system/software/check`, `GET /system/software/beta`, `POST /system/software/update`, `/system/remote-support`,
+and `anvil-web update`, the update's command line.
+
+PyPI is asked every 15 minutes, and again whenever the page checks; the page's update asks once more and installs only
+a release newer than this one, since it ends in a restart.
 
 A beta is offered to a machine already running one, whose updates stay on them; any other asks for it, by checking for
 the newest beta and updating to it, which is `anvil-web update --betas`.
@@ -40,7 +43,6 @@ WEB_REQUIREMENTS = importlib.metadata.requires(WEB) or []
 # How often PyPI is asked for the newest releases, and how long one ask may take.
 CHECK_INTERVAL_S = 900
 CHECK_TIMEOUT_S = 10
-COMMAND_TIMEOUT_S = 10
 # The lines of the last update's output the page shows.
 LOG_LINES = 20
 # How long the web app keeps answering once a Windows update starts, so the page hears it did, before it exits for the
@@ -87,24 +89,32 @@ def _newer(latest: str | None, sdk_latest: str | None) -> bool:
     )
 
 
-def newest_beta() -> BetaRelease:
-    """The newest releases on PyPI, betas among them, asked now: what `anvil-web update --betas` would install."""
+def _newest_releases(prereleases: bool) -> tuple[str | None, str | None]:
+    """The newest anvil-web on PyPI and the newest anvil-robotics the installed one runs on, asked now."""
     try:
-        latest = newest(versions=_released(package=WEB), prereleases=True)
-        sdk_latest = newest(versions=_released(package=SDK), specifier=_sdk_range(), prereleases=True)
+        return (
+            newest(versions=_released(package=WEB), prereleases=prereleases),
+            newest(versions=_released(package=SDK), specifier=_sdk_range(), prereleases=prereleases),
+        )
     except (OSError, ValueError, KeyError) as error:
         message = (
             f"could not ask PyPI for the newest releases: {error}; check the internet connection of the robot's "
             "computer and try again"
         )
         raise ApiError(status_code=502, code="pypi_unreachable", message=message) from error
+
+
+def newest_beta() -> BetaRelease:
+    """The newest releases on PyPI, betas among them, asked now: what `anvil-web update --betas` would install."""
+    latest, sdk_latest = _newest_releases(prereleases=True)
     return BetaRelease(
         latest=latest, sdk_latest=sdk_latest, update_available=_newer(latest=latest, sdk_latest=sdk_latest)
     )
 
 
 class Software:
-    """Asks PyPI for the newest releases every 15 minutes, in a thread of its own, and runs the update when told to."""
+    """Asks PyPI for the newest releases every 15 minutes, in a thread of its own, and whenever told to, and runs the
+    update when told to."""
 
     def __init__(self) -> None:
         self._latest: tuple[str | None, str | None] = (None, None)
@@ -127,30 +137,33 @@ class Software:
         # Whether the last ask was answered, so PyPI going away and coming back are each said once.
         answered: bool | None = None
         while not self._stop.is_set():
-            # A machine on a beta stays on the betas, which carry it to the next final release either way.
-            prereleases = Version(WEB_VERSION).is_prerelease
             try:
-                self._latest = (
-                    newest(versions=_released(package=WEB), prereleases=prereleases),
-                    newest(versions=_released(package=SDK), specifier=_sdk_range(), prereleases=prereleases),
-                )
+                self.check()
                 if answered is False:
                     logger.info("PyPI answers again; the newest anvil-web is %s", self._latest[0])
                 answered = True
-            except (OSError, ValueError, KeyError) as error:
+            except ApiError as error:
                 # Offline, or PyPI away: nothing to offer, which is not the operator's problem.
                 if answered is not False:
                     logger.info(
-                        "could not ask PyPI for the newest releases: %s; asking again every %d s, said once it answers",
-                        error,
-                        CHECK_INTERVAL_S,
+                        "%s; asking again every %d s, said once it answers", error.body.message, CHECK_INTERVAL_S
                     )
                 answered = False
-                self._latest = (None, None)
             self._stop.wait(timeout=CHECK_INTERVAL_S)
 
-    def updating(self) -> bool:
-        """Whether an update is installing, by hand here or as its own unit, which ends in this process restarting."""
+    def check(self) -> SoftwareStatus:
+        """Asks PyPI for the newest releases now; refused as `pypi_unreachable`, with none known, where it cannot."""
+        try:
+            # A machine on a beta stays on the betas, which carry it to the next final release either way.
+            self._latest = _newest_releases(prereleases=Version(WEB_VERSION).is_prerelease)
+        except ApiError:
+            self._latest = (None, None)
+            raise
+        return self.status()
+
+    def updating(self) -> bool | None:
+        """Whether an update is installing, by hand here or as its own unit, which ends in this process restarting;
+        `None` where systemd did not answer whether that unit runs."""
         return self._upgrading.is_set() or service.unit_active(unit=f"{service.UPDATE_UNIT}.service")
 
     def status(self) -> SoftwareStatus:

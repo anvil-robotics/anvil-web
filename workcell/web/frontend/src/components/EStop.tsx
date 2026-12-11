@@ -1,7 +1,7 @@
 import { OctagonX, Play } from 'lucide-react'
 import { useState } from 'react'
 
-import { call, client } from '@/api/client'
+import { call, client, errorText } from '@/api/client'
 import { useRobot } from '@/api/robot'
 import { stream } from '@/api/stream'
 import { Button } from '@/components/ui/Button'
@@ -29,7 +29,7 @@ export function EStop({ className }: { className?: string }) {
       await call(frozen ? client.POST('/api/v1/robot/release') : client.POST('/api/v1/robot/estop'))
       await stream.flush()
     } catch (refused) {
-      const said = refused instanceof Error ? refused.message : String(refused)
+      const said = errorText(refused)
       setError(said)
       // Said where it is seen on a touchscreen too, which shows no tooltip.
       notify('control', {

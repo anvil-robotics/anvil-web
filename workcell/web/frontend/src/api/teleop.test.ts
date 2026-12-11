@@ -75,7 +75,7 @@ describe('who holds', () => {
 
   it('names the one follower that holds, and says the other mirrors', () => {
     expect(holdingText(status({ undriven: [1] }), motors, armName)).toBe(
-      "The left follower is holding still because its leader joint is out. leader left joint_2: not enabled. Check that leader's power and cable, then Deactivate and Activate."
+      "The left follower is holding still because its leader joint is out. leader left J2: not enabled. Check that leader's power and cable, then Deactivate and Activate."
     )
     expect(engagedHoldingText(status({ undriven: [1] }), motors, armName)).toBe(
       "Engaged, but the left follower holds still until its leader's joints answer; the other mirrors its leader."

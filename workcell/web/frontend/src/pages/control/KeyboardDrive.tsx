@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
 
 import { armsOf } from '@/api/motors'
 import { useTopic } from '@/api/stream'
 import { ErrorNote } from '@/components/ErrorNote'
 import { Loading } from '@/components/Loading'
 import { useHealth } from '@/health/context'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import { armLabel } from '@/pages/robot-info/data'
 

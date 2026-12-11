@@ -232,6 +232,7 @@ def changed_preferences() -> config.Preferences:
                 ],
             ),
             config.VideoFeature(kind="video", key="observation.images.hand", camera="wrist"),
+            config.InterventionFeature(kind="intervention", key="corrected"),
         ],
         pinned_session="picks",
         setup_guide=config.SetupGuide(completed=["arms", "cameras"]),

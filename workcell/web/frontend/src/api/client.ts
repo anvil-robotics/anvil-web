@@ -1,5 +1,7 @@
 import createClient from 'openapi-fetch'
 
+import { shortJoints } from '@/lib/utils'
+
 import type { components, paths } from './schema'
 
 export type Schemas = components['schemas']
@@ -85,5 +87,5 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
 
 /** A call's error as text to show, whatever was thrown. */
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return shortJoints(error instanceof Error ? error.message : String(error))
 }

@@ -9,6 +9,7 @@ putting the last one back when it does not come up.
 import getpass
 import importlib.metadata
 import json
+import logging
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -60,6 +62,11 @@ COMMAND_TIMEOUT_S = 10
 HELPERS = Path(__file__).resolve().with_name("helpers")
 HELPERS_INSTALLED = Path("/usr/local/sbin")
 SUDOERS = Path("/etc/sudoers.d/anvil-web")
+
+logger = logging.getLogger(__name__)
+# Set while systemd leaves `systemctl` unanswered, as it can while a daemon-reload or a restart keeps it busy, so the
+# stall is said once as it starts and once as it ends, not on every ask the page polls with.
+_systemd_stalled = threading.Event()
 
 
 def how_to_update() -> str:
@@ -118,15 +125,40 @@ def _systemctl(*args: str) -> str:
     return done.stdout.strip()
 
 
-def unit_active(unit: str) -> bool:
+def _ask_systemctl(*args: str) -> str | None:
+    """What `systemctl` answers; `None` where systemd did not answer within `COMMAND_TIMEOUT_S`."""
+    try:
+        answer = _systemctl(*args)
+    except subprocess.TimeoutExpired:
+        if not _systemd_stalled.is_set():
+            _systemd_stalled.set()
+            logger.info(
+                "systemd did not answer `systemctl %s` within %d s, so whether its units run is unknown until it does",
+                " ".join(args),
+                COMMAND_TIMEOUT_S,
+            )
+        return None
+    if _systemd_stalled.is_set():
+        _systemd_stalled.clear()
+        logger.info("systemd answers `systemctl` again")
+    return answer
+
+
+def unit_active(unit: str) -> bool | None:
+    """Whether `unit` runs or is starting; `None` where systemd did not answer."""
     # Listed rather than asked for by name: asking after a unit that is not loaded, as the update's is between runs,
     # has systemd look for its file and say in the journal, under the unit, that there is none.
-    listed = _systemctl("list-units", "--all", "--plain", "--no-legend", unit).split()
-    return len(listed) > 2 and listed[2] in {"active", "activating"}  # noqa: PLR2004  UNIT LOAD ACTIVE
+    listed = _ask_systemctl("list-units", "--all", "--plain", "--no-legend", unit)
+    if listed is None:
+        return None
+    columns = listed.split()
+    return len(columns) > 2 and columns[2] in {"active", "activating"}  # noqa: PLR2004  UNIT LOAD ACTIVE
 
 
-def unit_enabled(unit: str) -> bool:
-    return _systemctl("is-enabled", unit) == "enabled"
+def unit_enabled(unit: str) -> bool | None:
+    """Whether `unit` starts at boot; `None` where systemd did not answer."""
+    enabled = _ask_systemctl("is-enabled", unit)
+    return None if enabled is None else enabled == "enabled"
 
 
 def journal(unit: str, lines: int) -> list[str]:
@@ -321,7 +353,7 @@ WorkingDirectory={home}
 # The port is the one saved in Settings, which the page restarts this onto.
 ExecStart={executable} serve --host {config.EVERY_INTERFACE}
 # Reports to Sentry a stop the backend could not say why of itself: a signal, the watchdog, the out-of-memory killer.
-ExecStopPost={executable} report-exit
+ExecStopPost={sys.executable} -m anvil_web.errors
 LimitRTPRIO={RTPRIO}
 # Started once it serves, and restarted once it stops answering for a minute, as the backend says.
 Type=notify

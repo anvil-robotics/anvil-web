@@ -9,13 +9,14 @@ import { ErrorNote } from '@/components/ErrorNote'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { copyText } from '@/lib/copyText'
-import { CARD_LOST_DETAIL, CARD_LOST_TEXT } from '@/health/categories'
+import { CARD_LOST_DETAIL, CARD_LOST_TEXT, LINKS_STUCK_DETAIL } from '@/health/categories'
 import { RecoverCanCard } from '@/health/RecoverCanCard'
+import { RestartCanLinks } from '@/health/RestartCanLinks'
 import { useAction } from '@/lib/useAction'
 import { usePoll } from '@/lib/usePoll'
-import { cn } from '@/lib/utils'
+import { cn, shortJoints } from '@/lib/utils'
 
-import { camerasOf, jointLabel, loopSlow, problemsOf, questProblemOf, type Glance } from '../control/glance'
+import { camerasOf, jointLabel, loopSlow, problemsOf, questProblemOf, stuckLinks, type Glance } from '../control/glance'
 import { armLabel, useLoaded } from './data'
 
 // The backend's log changes without an event, so it is read again this often while the view is open.
@@ -56,6 +57,7 @@ export function Errors({ glance, onShow }: { glance: Glance; onShow: (actuator: 
   const problems = problemsOf(glance)
   const camera = camerasOf(glance.cameras)
   const quest = questProblemOf(glance.driver)
+  const stuck = stuckLinks(glance)
   const logText = [
     ...[...(events.value ?? [])].map((event) => `${event.at} ${event.kind} ${event.message}`),
     '',
@@ -77,6 +79,18 @@ export function Errors({ glance, onShow }: { glance: Glance; onShow: (actuator: 
           </span>
         </Problem>
       )}
+      {stuck.map((link) => (
+        <Problem
+          key={link.interface}
+          title={`${armLabel(saved, link.arm)}: CAN link stopped passing frames`}
+          badge={link.interface}
+        >
+          <span>{LINKS_STUCK_DETAIL}</span>
+          <span>
+            <RestartCanLinks />
+          </span>
+        </Problem>
+      ))}
       {drives.map((joint) => {
         const actuator = motors.find((motor) => motor.actuator === joint.actuator)?.actuator
         return (
@@ -168,7 +182,7 @@ export function Errors({ glance, onShow }: { glance: Glance; onShow: (actuator: 
               <span className="shrink-0 font-mono text-xs leading-5 text-muted">{clock(event.at)}</span>
               <span className="w-16 shrink-0 font-mono text-xs leading-5 text-muted">{event.kind}</span>
               <span className="min-w-0">
-                {event.message}
+                {shortJoints(event.message)}
                 {count > 1 && <span className="text-muted"> ×{count}</span>}
               </span>
             </li>

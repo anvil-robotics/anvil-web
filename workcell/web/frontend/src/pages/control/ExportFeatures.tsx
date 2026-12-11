@@ -17,14 +17,19 @@ const JOINTS: { kind: Schemas['JointsSource']['kind']; label: string; descriptio
   { kind: 'measured_joints', label: 'Measured joints', description: 'Where the robot measured each joint.' },
   { kind: 'commanded_joints', label: 'Commanded joints', description: 'Where each joint was told to go.' },
 ]
+const PLACEHOLDERS: Record<Feature['kind'], string> = {
+  vector: 'observation.wrench',
+  intervention: 'intervention',
+  video: 'observation.images.wrist',
+}
 const NS_PER_MS = 1e6
 const FIELD =
   'h-11 min-w-0 rounded-sm border border-line-strong bg-card px-3 font-mono text-sm outline-none placeholder:text-subtle focus:border-ink'
 
 /**
  * The columns of the dataset an export writes, each the operator's to rename, refill or remove, and more to add: a
- * column of numbers, filled from the joints and from the fields of any channel the episodes hold, or a camera's video.
- * `choices` is what the episodes picked offer, `null` until it is known.
+ * column of numbers, filled from the joints and from the fields of any channel the episodes hold, who drove each frame,
+ * or a camera's video. `choices` is what the episodes picked offer, `null` until it is known.
  */
 export function ExportFeatures({
   features,
@@ -52,7 +57,7 @@ export function ExportFeatures({
                 className={cn(FIELD, 'w-80')}
                 value={feature.key}
                 onChange={(event) => replace(at, { ...feature, key: event.target.value })}
-                placeholder={feature.kind === 'video' ? 'observation.images.wrist' : 'observation.wrench'}
+                placeholder={PLACEHOLDERS[feature.kind]}
                 aria-label="The column’s name in the dataset"
                 autoComplete="off"
                 spellCheck={false}
@@ -69,6 +74,10 @@ export function ExportFeatures({
                   prefix="Video of"
                   className="w-auto min-w-52 flex-1"
                 />
+              ) : feature.kind === 'intervention' ? (
+                <span className="min-w-52 flex-1 text-sm text-muted">
+                  Whether teleop drove each frame, rather than the policy.
+                </span>
               ) : (
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                   {feature.sources.map((source, index) => (
@@ -124,6 +133,15 @@ export function ExportFeatures({
         >
           <Plus className="size-4" />
           Numbers
+        </Button>
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={features.some((feature) => feature.kind === 'intervention')}
+          onClick={() => onChange([...features, { kind: 'intervention', key: 'intervention' }])}
+        >
+          <Plus className="size-4" />
+          Intervention
         </Button>
         <Menu
           trigger={

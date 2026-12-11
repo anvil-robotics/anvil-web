@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 
 import { track } from './api/analytics'
@@ -10,6 +10,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { HealthModal } from './health/HealthModal'
 import { HealthProvider } from './health/HealthProvider'
 import { Toasts } from './health/Notices'
+import { lazy } from './lib/lazy'
 import { ControlCenter } from './pages/ControlCenter'
 import { NotFound } from './pages/NotFound'
 import { SetupGuide } from './pages/SetupGuide'

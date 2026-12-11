@@ -1,12 +1,14 @@
 """`GET /motors/{arm}/{joint}`: one motor's identity record and registers, read only. Read off its bus while the robot
-is down, and kept by the address it was read at for while the robot is up and has the bus."""
+is down, and kept by the address it was read at for while the robot is up and has the bus. `GET
+/motors/{arm}/{joint}/checked`: what the latest readiness check read of it, which asks its drive nothing more."""
 
 from datetime import UTC, datetime
+from typing import Any
 
 import anvil.workcell
 from anvil.hw import DamiaoBus, DamiaoMotor, buses
 
-from .models import ApiError, MotorDetails
+from .models import ApiError, CheckedMotor, MotorDetails, SurveyedMotor
 from .robot import Robot, load_workcell, motors
 
 # The registers that follow the shaft, which the loop reports live and a kept reading would show stale.
@@ -18,6 +20,34 @@ class Motors:
 
     def __init__(self) -> None:
         self._kept: dict[tuple[str, int, int], MotorDetails] = {}
+        # The hardware of the latest scan's readiness check, and when it was read.
+        self._scanned: tuple[datetime, list[dict[str, Any]]] | None = None
+
+    def note_scan(self, report: anvil.hw.Report | None) -> None:
+        """Keeps what a scan's readiness check read of every drive, in place of the scan before it."""
+        if report is not None:
+            self._scanned = (datetime.now(tz=UTC), report.hardware)
+
+    def checked(self, robot: Robot, arm: str, joint: str) -> CheckedMotor | None:
+        """What the readiness check the robot came up on read of the motor, or while it is down the latest scan's;
+        `None` where there is neither, as in the sim."""
+        readiness, up_since, robot_config = robot.readiness, robot.up_since, robot.robot_config
+        if readiness is not None and up_since is not None and robot_config is not None:
+            checked_at, hardware = up_since, readiness.hardware
+        elif self._scanned is not None and robot_config is None:
+            (checked_at, hardware), robot_config = self._scanned, load_workcell().robot
+        else:
+            return None
+        address = _joint(robot_config=robot_config, arm=arm, joint=joint)
+        placed = next((placed for placed in hardware if placed["arm"] == arm), None)
+        if placed is None:
+            return None
+        answered = next((motor for motor in placed["motors"] if motor["slave"] == address.slave_id), None)
+        return CheckedMotor(
+            checked_at=checked_at,
+            interface=placed["interface"],
+            motor=None if answered is None else SurveyedMotor.model_validate(answered),
+        )
 
     def details(self, robot: Robot, arm: str, joint: str) -> MotorDetails:
         """Read off the bus while the robot is down; while it is up, the reading kept from before it came up."""

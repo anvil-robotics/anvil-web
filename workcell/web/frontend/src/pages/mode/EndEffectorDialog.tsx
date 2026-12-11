@@ -1,5 +1,5 @@
 import { ArrowRight, Check, ChevronDown, FolderUp, TriangleAlert } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 
 import {
   armCarrying,
@@ -19,6 +19,7 @@ import { DialogContent } from '@/components/ui/Dialog'
 import { InfoTip } from '@/components/ui/InfoTip'
 import { Select } from '@/components/ui/Select'
 import { Spinner } from '@/components/ui/Spinner'
+import { lazy } from '@/lib/lazy'
 import { useAction } from '@/lib/useAction'
 import { cn } from '@/lib/utils'
 

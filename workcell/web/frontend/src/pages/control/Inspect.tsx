@@ -1,5 +1,5 @@
 import { Pause, Play } from 'lucide-react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 
 import type { Schemas } from '@/api/client'
 import { motorsOf, type UrdfJoint } from '@/api/motors'
@@ -11,6 +11,7 @@ import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { useHealth } from '@/health/context'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 
 import { armLabel } from '../robot-info/data'

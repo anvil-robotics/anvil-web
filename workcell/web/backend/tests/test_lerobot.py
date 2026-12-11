@@ -99,8 +99,9 @@ def test_the_columns_asked_for_are_the_datasets_from_what_the_episodes_offer(cli
     """What the page's picker is filled from, and what it sends back, reach the SDK and its answer the page."""
     offered = client.post("/api/v1/lerobot/choices", json={"sessions": [session]})
     assert offered.status_code == 200, offered.text
-    measured, commanded, video = offered.json()["features"]
+    measured, commanded, intervention, video = offered.json()["features"]
     assert (offered.json()["cameras"], video["camera"]) == ([CAMERA], CAMERA)
+    assert intervention == {"kind": "intervention", "key": "intervention"}
     [force] = [channel for channel in offered.json()["channels"] if channel["topic"] == FORCE_TOPIC]
     assert force == {
         "topic": FORCE_TOPIC,
@@ -111,7 +112,11 @@ def test_the_columns_asked_for_are_the_datasets_from_what_the_episodes_offer(cli
     }
 
     forces = {"kind": "fields", "topic": FORCE_TOPIC, "paths": force["fields"], "max_age_ns": 10_000_000_000}
-    features = [measured | {"sources": [*measured["sources"], forces]}, commanded | {"key": "action.joints"}]
+    features = [
+        measured | {"sources": [*measured["sources"], forces]},
+        commanded | {"key": "action.joints"},
+        intervention,
+    ]
     name = "cube-forces"
     started = client.post(DATASETS, json={"sessions": [session], "name": name, "features": features})
     assert started.status_code == 202, started.text
@@ -120,7 +125,7 @@ def test_the_columns_asked_for_are_the_datasets_from_what_the_episodes_offer(cli
     assert done.endswith(f"0 of them for the newest message on {FORCE_TOPIC} being stale"), done
     with tarfile.open(fileobj=io.BytesIO(client.get(f"{DATASETS}/{name}/archive").content)) as tar:
         info = json.load(tar.extractfile(f"{name}/meta/info.json"))
-    assert list(info["features"])[:2] == ["observation.state", "action.joints"]
+    assert list(info["features"])[:3] == ["observation.state", "action.joints", "intervention"]
     assert info["features"]["observation.state"]["names"][-2:] == [f"{FORCE_TOPIC}.force.x", f"{FORCE_TOPIC}.force.y"]
 
     twice = {"sessions": [session], "features": [commanded, commanded]}

@@ -1,21 +1,22 @@
 import { ChevronRight, TriangleAlert } from 'lucide-react'
 
-import { CARD_LOST, raisedOn } from './categories'
+import { CARD_LOST, LINKS_STUCK, raisedOn } from './categories'
 import { useHealth } from './context'
 import { RecoverCanCard } from './RecoverCanCard'
+import { RestartCanLinks } from './RestartCanLinks'
 
 /**
  * What stopped the robot or leaves it undrivable, across the command center: one banner however many there are, the
  * worst in full and the rest in a line under it. Tapped, it opens the details that explain it; a CAN card off the bus
- * has Recover in their place, its details having nothing to add. Everything else off-nominal is said by its tile or in
- * the bell, never here.
+ * has Recover in their place, and a CAN link that stopped passing frames Restart, their details having nothing to add.
+ * Everything else off-nominal is said by its tile or in the bell, never here.
  */
 export function Banner() {
   const { categories, open } = useHealth()
   const [worst, ...rest] = raisedOn(categories, 'banner')
   if (worst === undefined) return null
   const { problem } = worst
-  const cardLost = problem.key === CARD_LOST
+  const fix = problem.key === CARD_LOST ? <RecoverCanCard /> : problem.key === LINKS_STUCK ? <RestartCanLinks /> : null
   const said = (
     <>
       <TriangleAlert className="mt-0.5 size-5 shrink-0" />
@@ -34,7 +35,7 @@ export function Banner() {
       data-testid="banner"
       className="flex shrink-0 items-center rounded-lg border border-bad-line bg-bad-bg text-bad-ink"
     >
-      {cardLost ? (
+      {fix !== null ? (
         <div className="flex min-w-0 flex-1 items-start gap-3 px-5 py-3">{said}</div>
       ) : (
         <button
@@ -49,11 +50,7 @@ export function Banner() {
           </span>
         </button>
       )}
-      {cardLost && (
-        <span className="shrink-0 pr-5">
-          <RecoverCanCard />
-        </span>
-      )}
+      {fix !== null && <span className="shrink-0 pr-5">{fix}</span>}
     </div>
   )
 }

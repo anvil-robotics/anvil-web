@@ -30,9 +30,9 @@ const WHAT = {
 
 /**
  * A button that sets this computer up for one thing the stack needs from it: adb and the headset's USB rule for a
- * Quest, or ffmpeg for compression. Its dialog says what it installs and asks for the password where that runs as root;
- * `anvil-robotics setup-quest` and `setup-ffmpeg` do the same from a terminal. Once it is set up, a line says so in its
- * place, which is kept unseen while the first answer comes, so nothing around it moves.
+ * Quest, or ffmpeg for compression. Its dialog says what it installs and asks for the password where that runs as root.
+ * Once it is set up, a line says so in its place, which is kept unseen while the first answer comes, so nothing around
+ * it moves.
  */
 export function SetUp({ what }: { what: 'quest' | 'ffmpeg' }) {
   const setup = useLoaded(loadSetup)

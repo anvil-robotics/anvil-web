@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { call, client, type Schemas } from '@/api/client'
 import { ErrorNote } from '@/components/ErrorNote'
 import { Button } from '@/components/ui/Button'
-import { Card, CardLabel } from '@/components/ui/Card'
 import { useAction } from '@/lib/useAction'
 
 // How long the restarted web app gets to answer on its port before the page stops waiting for it.
@@ -11,7 +10,7 @@ const RESTART_TIMEOUT_MS = 60_000
 const POLL_MS = 1000
 
 /**
- * The web app's port: saved, and where it runs as a service the web app restarted onto it, the page following it there;
+ * A row for the web app's port: saved, and where it runs as a service the web app restarted onto it, the page following it there;
  * started by hand, kept for its next `anvil-web serve`. A port changed off the box moves this page too, since it is the
  * same address on another port.
  */
@@ -32,11 +31,10 @@ export function Port({ status }: { status: Schemas['WebPort'] }) {
     })
 
   return (
-    <Card className="gap-3">
+    <div className="flex flex-col gap-3 p-5">
       <div className="flex items-start justify-between gap-6">
         <div className="flex flex-col gap-1">
-          <CardLabel>Port</CardLabel>
-          <span className="text-[17px] font-semibold">
+          <span className="font-semibold">
             Serving on port {status.port}
             {saved !== status.port && <span className="font-normal text-muted"> · {saved} from the next start</span>}
           </span>
@@ -66,7 +64,7 @@ export function Port({ status }: { status: Schemas['WebPort'] }) {
         </div>
       </div>
       <ErrorNote error={action.error} />
-    </Card>
+    </div>
   )
 }
 

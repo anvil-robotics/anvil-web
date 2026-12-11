@@ -1,6 +1,21 @@
 import { call, client, type Schemas } from './client'
 
-export const loadSoftware = () => call(client.GET('/api/v1/system/software'))
+// The last `updating` the backend could tell, which stands in for an answer it could not.
+let lastUpdating: boolean | null = null
+
+/**
+ * `status`, its `updating` the last known where systemd left it unanswered: it can while the update keeps systemd busy,
+ * which would otherwise read as the update over.
+ */
+function withKnownUpdating(status: Schemas['SoftwareStatus']): Schemas['SoftwareStatus'] {
+  if (status.updating === null) return { ...status, updating: lastUpdating }
+  lastUpdating = status.updating
+  return status
+}
+
+export const loadSoftware = async () => withKnownUpdating(await call(client.GET('/api/v1/system/software')))
+/** Has the backend ask PyPI for the newest releases now, rather than answer from the last of its own checks. */
+export const checkSoftware = async () => withKnownUpdating(await call(client.POST('/api/v1/system/software/check')))
 export const loadNewestBeta = () => call(client.GET('/api/v1/system/software/beta'))
 export const loadPort = () => call(client.GET('/api/v1/system/port'))
 

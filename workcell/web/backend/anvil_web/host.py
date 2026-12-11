@@ -1,6 +1,6 @@
 """What the stack needs from this computer that a Python package cannot install, and the page setting it up: adb and,
 on Linux, the headset's USB rule for a Quest; ffmpeg for compression. `GET /system/setup`, `POST /system/setup/<what>`,
-which run `anvil-robotics setup-quest` or `setup-ffmpeg`: through sudo, given the user's password, on Linux; as the user
+which run the SDK's `anvil._host_setup` for it: through sudo, given the user's password, on Linux; as the user
 on macOS, where Homebrew installs both, and on Windows, where winget does. And the PCIe CAN card brought back from off
 the bus, `POST /system/can-card/recover`, which runs `anvil-can-card-recover` through sudo, with no password on a
 computer `anvil-web setup` set up, and a dead USB controller brought back on a computer not set up to do that without a
@@ -44,8 +44,8 @@ def status() -> HostSetup:
 
 
 def set_up(what: str, password: str | None) -> HostSetup:
-    """Runs `anvil-robotics setup-<what>`; refused with what it said when it fails."""
-    command = [sys.executable, "-m", "anvil", f"setup-{what}"]
+    """Runs the SDK's `anvil._host_setup` for `what`; refused with what it said when it fails."""
+    command = [sys.executable, "-m", "anvil._host_setup", what]
     if sys.platform == "linux":
         doing = f"set the robot's computer up for {what}"
         sudo(args=[*AS_ROOT_ENV, *command], password=password, doing=doing, timeout_s=SETUP_TIMEOUT_S)

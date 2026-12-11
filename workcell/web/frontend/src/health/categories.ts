@@ -5,9 +5,9 @@ import { PHASE_LABELS } from '@/api/phases'
 import { ACTIONS, stops } from '@/api/protection'
 import { episodeLabel } from '@/api/teleop'
 import type { CameraConfig } from '@/api/workcell'
-import { camerasOf, episodeNow, jointLabel, loopSlow, type Glance } from '@/pages/control/glance'
+import { camerasOf, episodeNow, jointLabel, loopSlow, stuckLinks, type Glance } from '@/pages/control/glance'
 import { armLabel } from '@/pages/robot-info/data'
-import { sentence } from '@/lib/utils'
+import { sentence, shortJoints } from '@/lib/utils'
 
 export type CategoryId = 'control' | 'can' | 'motors' | 'quest' | 'cameras' | 'episode'
 /** What a details dialog opens on: a category, or the leader arms, which the motors' category covers. */
@@ -256,6 +256,12 @@ export const CARD_LOST_TEXT = 'CAN communication lost'
 export const CARD_LOST_DETAIL =
   'This is normal and can occasionally happen due to interactions between the system’s electronic components. The arms can’t be reached until it’s back. Recover fixes it: it stops any recording, and briefly puts the computer to sleep and wakes it.'
 
+/** The key of the arms' CAN links that stopped passing frames, whose banner offers Restart. */
+export const LINKS_STUCK = 'can:stuck'
+/** What to do about a CAN link that stopped passing frames, which Restart brings back. */
+export const LINKS_STUCK_DETAIL =
+  'Its drives hold their last command. Restart holds the arms where they are, then restarts the link; if the drives still do not answer, check their power and CAN cable.'
+
 function can(input: HealthInput): Category {
   const { glance, canDrops, canDropsRising } = input
   // The sim has no CAN: no interfaces, and what a busy host does to the sim's answers is no robot's to show.
@@ -272,8 +278,22 @@ function can(input: HealthInput): Category {
         },
       ]
     : []
+  const stuck = stuckLinks(glance).map((link) => `${armLabel(glance.saved, link.arm)} (${link.interface})`)
+  const linksStuck: Problem[] =
+    stuck.length === 0
+      ? []
+      : [
+          together(
+            { key: LINKS_STUCK, tone: 'bad', surface: 'banner' },
+            stuck,
+            (one) => `${one}: CAN link stopped passing frames`,
+            (count) => `${count} CAN links stopped passing frames`,
+            stuck.length === 1 ? LINKS_STUCK_DETAIL : `${named(stuck)}. ${LINKS_STUCK_DETAIL}`
+          ),
+        ]
   const lost = [
     ...cardLost,
+    ...linksStuck,
     ...(sim ? [] : lossy(input, 'can:lossy', 'bad', glance.shares?.can_good_pct, "the drives' CAN frames")),
   ]
   if (!live(glance)) {
@@ -365,9 +385,11 @@ function can(input: HealthInput): Category {
     value:
       cardLost.length > 0
         ? 'Lost'
-        : lostLink
-          ? 'Adapter lost'
-          : (offLink?.state ?? (canDrops ? `${canDrops} drops` : 'OK')),
+        : linksStuck.length > 0
+          ? 'Link stuck'
+          : lostLink
+            ? 'Adapter lost'
+            : (offLink?.state ?? (canDrops ? `${canDrops} drops` : 'OK')),
     tone: worst(problems, 'good'),
     problems,
   }
@@ -383,13 +405,14 @@ function motors({ glance }: HealthInput): Category {
     return { id: 'motors', label: 'Motors', value: '—', tone: 'neutral', problems: [] }
   }
   // An arm whose CAN adapter or link is gone: its motors' silence is that, which the CAN tile says once.
-  const cut = new Set(
-    glance.robot?.sim === true
+  const cut = new Set([
+    ...(glance.robot?.sim === true
       ? []
       : (glance.hardware.report?.links ?? [])
           .filter((link) => link.present === false || link.replugged === true || LINK_BAD.has(link.state ?? ''))
-          .map((link) => link.arm)
-  )
+          .map((link) => link.arm)),
+    ...stuckLinks(glance).map((link) => link.arm),
+  ])
   const faulted: { arm: string; name: string; status: string; advice: string }[] = []
   const hot: { arm: string; name: string; temp_c: number }[] = []
   for (const motor of glance.motors) {
@@ -696,7 +719,15 @@ function episode({ glance }: HealthInput): Category {
 /** The health tiles, left to right; the Quest's only for a workcell the headset drives. */
 export function categoriesOf(input: HealthInput): Category[] {
   const questTile = quest(input)
-  return [control(input), can(input), motors(input), ...(questTile ? [questTile] : []), cameras(input), episode(input)]
+  const categories = [control(input), can(input), motors(input), ...(questTile ? [questTile] : []), cameras(input)]
+  return [...categories, episode(input)].map((category) => ({
+    ...category,
+    problems: category.problems.map((problem) => ({
+      ...problem,
+      text: shortJoints(problem.text),
+      detail: problem.detail === undefined ? undefined : shortJoints(problem.detail),
+    })),
+  }))
 }
 
 /** A problem with the category it belongs to, whose details explain it. */

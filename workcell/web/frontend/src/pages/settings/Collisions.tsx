@@ -1,5 +1,5 @@
 import { Box, Move3d, Plus, Scaling, Trash2, X } from 'lucide-react'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 
 import {
   ACTIONS,
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardLabel } from '@/components/ui/Card'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/Dialog'
 import { useHealth } from '@/health/context'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 
 import { useArmLabels } from '../robot-info/data'

@@ -114,6 +114,7 @@ from .models import (
     CanCard,
     CanCardRecovery,
     CanLink,
+    CheckedMotor,
     CollisionBox,
     Collisions,
     CommandNotApplied,
@@ -1095,6 +1096,15 @@ def post_release() -> RobotStatus:
 def post_hold() -> RobotStatus:
     """Detaches the driver, if one is attached, and holds the arms where they are under `joint`."""
     return robot.hold()
+
+
+@api.post("/robot/restart-links")
+def post_restart_links() -> RobotStatus:
+    """Restarts each CAN link `GET /robot`'s `unreachable_links` names, holding the arms where they are first as `POST
+    /robot/hold` does, and waits for its drives to answer again. E-stopped, the arms stay frozen and only the links are
+    restarted. Refused while every link passes frames, and where a link would not restart or its drives still do not
+    answer, saying which."""
+    return robot.restart_links()
 
 
 @api.get("/controllers")
@@ -3390,7 +3400,9 @@ def get_hardware() -> HardwareReport:
     configured and a link lit by `PUT /hardware/enabled` left lit."""
     if robot.runtime is None:
         _refuse_without_hardware()
-    return hardware.report(robot=robot, configure_buses=False)
+    report = hardware.report(robot=robot, configure_buses=False)
+    motor_details.note_scan(report=report.report)
+    return report
 
 
 @api.post("/hardware/probe")
@@ -3400,7 +3412,9 @@ def post_hardware_probe() -> HardwareReport:
     if robot.runtime is None:
         _refuse_without_hardware()
         enabled.release()
-    return hardware.report(robot=robot, configure_buses=True)
+    report = hardware.report(robot=robot, configure_buses=True)
+    motor_details.note_scan(report=report.report)
+    return report
 
 
 @api.get("/hardware/can")
@@ -3431,6 +3445,14 @@ def get_motor(arm: str, joint: str) -> MotorDetails:
     is up. Reads only."""
     _refuse_without_hardware()
     return motor_details.details(robot=robot, arm=arm, joint=joint)
+
+
+@api.get("/motors/{arm}/{joint}/checked")
+def get_motor_checked(arm: str, joint: str) -> CheckedMotor | None:
+    """What the readiness check the robot came up on read of one motor, or while it is down the latest scan's: its
+    firmware, identity record, control mode and timeout, with when. Asks the drive nothing; `null` where no check has
+    read the workcell's drives since the backend started, and in the sim."""
+    return motor_details.checked(robot=robot, arm=arm, joint=joint)
 
 
 @api.post("/zeroing/zero")
@@ -3523,8 +3545,7 @@ def get_system() -> SystemInfo:
 )
 def get_system_diagnostics() -> Response:
     """What Anvil support asks of this machine in one `.tar.gz` to send them: the logs, the anvil journal's last days,
-    versions, CAN links, cameras and saved settings. Takes seconds, the box's check among it; `anvil-web diagnostics`
-    writes the same."""
+    versions, CAN links, cameras and saved settings. Takes seconds, the box's check among it."""
     name, data = diagnostics.bundle(recent=recent_logs.lines())
     return Response(
         content=data, media_type="application/gzip", headers={"Content-Disposition": f'attachment; filename="{name}"'}
@@ -3537,6 +3558,13 @@ def get_system_software() -> SoftwareStatus:
     return releases.status()
 
 
+@api.post("/system/software/check")
+def post_system_software_check() -> SoftwareStatus:
+    """Asks PyPI for the newest releases now, rather than at the next of the backend's own checks, and answers as
+    `GET /system/software` then does. Refused as `pypi_unreachable` where PyPI does not answer."""
+    return releases.check()
+
+
 @api.get("/system/software/beta")
 def get_system_software_beta() -> BetaRelease:
     """The newest releases on PyPI, betas among them, asked now: what an update with `betas` installs."""
@@ -3547,9 +3575,12 @@ def get_system_software_beta() -> BetaRelease:
 def post_system_software_update(body: SoftwareUpdate | None = None) -> SoftwareStatus:
     """Installs the newest release, the newest beta where `betas` asks, and restarts the backend into it, which drops
     this page's connection for a few seconds. Refused while the robot is up, a recording runs or an arm is zeroing,
-    since the restart would drop them, and none of them starts while it installs. Where the web app is a service the
-    update runs as root: without a password where `anvil-web setup` wrote the rule for it, and refused as
-    `password_required` without the password of the user it runs as anywhere else."""
+    since the restart would drop them, and none of them starts while it installs. PyPI is asked first, and the update
+    refused as `up_to_date` where it has nothing newer than this machine runs, so nothing restarts for nothing, and as
+    `pypi_unreachable` where it does not answer. Where the web app is a service the update runs as root: without a
+    password where `anvil-web setup` wrote the rule for it, and refused as `password_required` without the password of
+    the user it runs as anywhere else."""
+    _refuse_while_updating()
     status = releases.status()
     if status.updating:
         raise ApiError(status_code=409, code="updating", message="an update is already running")
@@ -3557,20 +3588,33 @@ def post_system_software_update(body: SoftwareUpdate | None = None) -> SoftwareS
         message = "bring the robot down and stop the recording or zeroing first: the update restarts the web app"
         raise ApiError(status_code=409, code="busy", message=message)
     body = body or SoftwareUpdate()
+    newest = software.newest_beta() if body.betas else releases.check()
+    if not newest.update_available:
+        message = (
+            f"anvil-web {status.installed} and anvil-robotics {status.sdk} are the newest releases, so there is "
+            "nothing to update to and nothing was restarted"
+        )
+        raise ApiError(status_code=409, code="up_to_date", message=message)
     releases.update(password=body.password, betas=body.betas)
     config.UPDATE_MARKER_PATH.parent.mkdir(parents=True, exist_ok=True)
     config.UPDATE_MARKER_PATH.write_text(json.dumps({"web": status.installed, "sdk": status.sdk}))
-    to = "the newest beta" if body.betas else status.latest or "the newest"
-    logger.info("updating anvil-web %s to %s, and restarting into it", status.installed, to)
+    logger.info("updating anvil-web %s to %s, and restarting into it", status.installed, newest.latest)
     track(
-        event="Software Update Started", properties={"from": status.installed, "to": status.latest, "betas": body.betas}
+        event="Software Update Started", properties={"from": status.installed, "to": newest.latest, "betas": body.betas}
     )
     return releases.status()
 
 
 def _refuse_while_updating() -> None:
     """Refuses to start what holds the arms while an update installs: it ends in a restart that would drop it."""
-    if releases.updating():
+    updating = releases.updating()
+    if updating is None:
+        message = (
+            "systemd did not answer whether an update is installing, as it can while one restarts the web app: try "
+            "again in a few seconds"
+        )
+        raise ApiError(status_code=409, code="updating", message=message)
+    if updating:
         message = "an update is installing, and the web app restarts into it once it is done: try again then"
         raise ApiError(status_code=409, code="updating", message=message)
 
@@ -3642,9 +3686,9 @@ def get_system_setup() -> HostSetup:
 
 @api.post("/system/setup/{what}")
 def post_system_setup(what: Literal["quest", "ffmpeg"], body: HostSetupRequest | None = None) -> HostSetup:
-    """Sets this computer up for a Quest, adb and on Linux the headset's USB rule, or for compression, ffmpeg: what
-    `anvil-robotics setup-quest` and `setup-ffmpeg` do, through sudo on Linux, given the password of the user the web
-    app runs as. Takes as long as the package manager does."""
+    """Sets this computer up for a Quest, adb and on Linux the headset's USB rule, or for compression, ffmpeg, both
+    of which `anvil-robotics setup` installs on a Linux machine too: through sudo on Linux, given the password of the
+    user the web app runs as. Takes as long as the package manager does."""
     status = host.set_up(what=what, password=None if body is None else body.password)
     logger.info("set the robot's computer up for %s", what)
     return status

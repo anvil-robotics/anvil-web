@@ -401,6 +401,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/robot/restart-links': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Restart Links
+     * @description Restarts each CAN link `GET /robot`'s `unreachable_links` names, holding the arms where they are first as `POST
+     *     /robot/hold` does, and waits for its drives to answer again. E-stopped, the arms stay frozen and only the links are
+     *     restarted. Refused while every link passes frames, and where a link would not restart or its drives still do not
+     *     answer, saying which.
+     */
+    post: operations['post_restart_links_api_v1_robot_restart_links_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/controllers': {
     parameters: {
       query?: never
@@ -2953,6 +2976,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/motors/{arm}/{joint}/checked': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Motor Checked
+     * @description What the readiness check the robot came up on read of one motor, or while it is down the latest scan's: its
+     *     firmware, identity record, control mode and timeout, with when. Asks the drive nothing; `null` where no check has
+     *     read the workcell's drives since the backend started, and in the sim.
+     */
+    get: operations['get_motor_checked_api_v1_motors__arm___joint__checked_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/zeroing/zero': {
     parameters: {
       query?: never
@@ -3106,8 +3151,7 @@ export interface paths {
     /**
      * Get System Diagnostics
      * @description What Anvil support asks of this machine in one `.tar.gz` to send them: the logs, the anvil journal's last days,
-     *     versions, CAN links, cameras and saved settings. Takes seconds, the box's check among it; `anvil-web diagnostics`
-     *     writes the same.
+     *     versions, CAN links, cameras and saved settings. Takes seconds, the box's check among it.
      */
     get: operations['get_system_diagnostics_api_v1_system_diagnostics_get']
     put?: never
@@ -3132,6 +3176,27 @@ export interface paths {
     get: operations['get_system_software_api_v1_system_software_get']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/software/check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post System Software Check
+     * @description Asks PyPI for the newest releases now, rather than at the next of the backend's own checks, and answers as
+     *     `GET /system/software` then does. Refused as `pypi_unreachable` where PyPI does not answer.
+     */
+    post: operations['post_system_software_check_api_v1_system_software_check_post']
     delete?: never
     options?: never
     head?: never
@@ -3171,9 +3236,11 @@ export interface paths {
      * Post System Software Update
      * @description Installs the newest release, the newest beta where `betas` asks, and restarts the backend into it, which drops
      *     this page's connection for a few seconds. Refused while the robot is up, a recording runs or an arm is zeroing,
-     *     since the restart would drop them, and none of them starts while it installs. Where the web app is a service the
-     *     update runs as root: without a password where `anvil-web setup` wrote the rule for it, and refused as
-     *     `password_required` without the password of the user it runs as anywhere else.
+     *     since the restart would drop them, and none of them starts while it installs. PyPI is asked first, and the update
+     *     refused as `up_to_date` where it has nothing newer than this machine runs, so nothing restarts for nothing, and as
+     *     `pypi_unreachable` where it does not answer. Where the web app is a service the update runs as root: without a
+     *     password where `anvil-web setup` wrote the rule for it, and refused as `password_required` without the password of
+     *     the user it runs as anywhere else.
      */
     post: operations['post_system_software_update_api_v1_system_software_update_post']
     delete?: never
@@ -3264,9 +3331,9 @@ export interface paths {
     put?: never
     /**
      * Post System Setup
-     * @description Sets this computer up for a Quest, adb and on Linux the headset's USB rule, or for compression, ffmpeg: what
-     *     `anvil-robotics setup-quest` and `setup-ffmpeg` do, through sudo on Linux, given the password of the user the web
-     *     app runs as. Takes as long as the package manager does.
+     * @description Sets this computer up for a Quest, adb and on Linux the headset's USB rule, or for compression, ffmpeg, both
+     *     of which `anvil-robotics setup` installs on a Linux machine too: through sudo on Linux, given the password of the
+     *     user the web app runs as. Takes as long as the package manager does.
      */
     post: operations['post_system_setup_api_v1_system_setup__what__post']
     delete?: never
@@ -4025,6 +4092,21 @@ export interface components {
       data: components['schemas']['Base64']
     }
     /**
+     * CheckedMotor
+     * @description `GET /motors/{arm}/{joint}/checked`: what the latest readiness check read of one motor, and when. `motor` is
+     *     `None` for one that did not answer it, `interface` for an arm it placed on no link.
+     */
+    CheckedMotor: {
+      /**
+       * Checked At
+       * Format: date-time
+       */
+      checked_at: string
+      /** Interface */
+      interface: string | null
+      motor: components['schemas']['SurveyedMotor'] | null
+    }
+    /**
      * CollisionAction
      * @description What happens as the arms close on a keep-out box, or on themselves, nearer than the margin: `hold` holds them
      *     short, a driver kept attached and driving away let through; `warn` holds nothing, and buzzes the Quest; `off`
@@ -4571,6 +4653,7 @@ export interface components {
       | 'gloves_not_ready'
       | 'in_use'
       | 'links_held'
+      | 'links_passing'
       | 'motor_protection'
       | 'no_burn_in'
       | 'no_cameras'
@@ -4597,9 +4680,12 @@ export interface components {
       | 'nothing_driving'
       | 'paused'
       | 'policy_driving'
+      | 'restart_failed'
       | 'robot_up'
       | 'running'
+      | 'still_unreachable'
       | 'stopping'
+      | 'up_to_date'
       | 'updating'
       | 'too_large'
       | 'can_card_lost'
@@ -4709,7 +4795,10 @@ export interface components {
       /** Features */
       features?: components['schemas']['ExportFeature'][] | null
     }
-    ExportFeature: components['schemas']['VectorFeature'] | components['schemas']['VideoFeature']
+    ExportFeature:
+      | components['schemas']['VectorFeature']
+      | components['schemas']['InterventionFeature']
+      | components['schemas']['VideoFeature']
     /**
      * ExternalPositions
      * @description `PUT /robot/external/commanded` and `PUT /robot/external/reported`: a position for each of some joints of an
@@ -5247,6 +5336,20 @@ export interface components {
       start_s: number
       /** End S */
       end_s: number
+    }
+    /**
+     * InterventionFeature
+     * @description A feature of a LeRobot dataset holding whether teleop drove the arms at each frame, rather than a policy, as
+     *     `anvil.recorder.InterventionFeature` states one: its name in the dataset, `intervention` as LeRobot names it.
+     */
+    InterventionFeature: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: 'intervention'
+      /** Key */
+      key: string
     }
     /**
      * JointFault
@@ -6097,7 +6200,7 @@ export interface components {
        * @default false
        */
       view_reach_envelope: boolean
-      /** @default torque */
+      /** @default off */
       view_tint: components['schemas']['Tint']
       /**
        * View Target Ghost
@@ -6457,16 +6560,16 @@ export interface components {
     }
     /**
      * RemoteSupport
-     * @description `GET /system/remote-support`: whether remote support is installed on this box, starts with it, and runs now. It
-     *     is how Anvil reaches the box to help.
+     * @description `GET /system/remote-support`: whether remote support is installed on this box, starts with it, and runs now,
+     *     the last two `None` where systemd did not answer. It is how Anvil reaches the box to help.
      */
     RemoteSupport: {
       /** Installed */
       installed: boolean
       /** Enabled */
-      enabled: boolean
+      enabled: boolean | null
       /** Active */
-      active: boolean
+      active: boolean | null
     }
     /**
      * RemoteSupportChange
@@ -6580,6 +6683,8 @@ export interface components {
      *     `t_ns`, `tcp` and `q_rad` are the tick the robot failed on, not live, while `fault_tick` is true.
      *     `guards_fired_since_activation` is a bitmask, bit n for actuator n as `q_rad` orders them, of the actuators a guard
      *     clamped since the active controller took over; `guards_fired_since_activation_joints` names the same actuators.
+     *     `unreachable_links` is each arm whose CAN link has stopped passing frames, so nothing reaches its drives, which
+     *     hold their last command, until `POST /robot/restart-links` restarts it.
      */
     RobotStatus: {
       phase: components['schemas']['Phase']
@@ -6633,6 +6738,11 @@ export interface components {
        * @default []
        */
       faults: components['schemas']['JointFault'][]
+      /**
+       * Unreachable Links
+       * @default []
+       */
+      unreachable_links: components['schemas']['UnreachableLink'][]
       /** Error */
       error?: string | null
       /**
@@ -6796,7 +6906,8 @@ export interface components {
      * SoftwareStatus
      * @description `GET /system/software`: the anvil-web and anvil-robotics releases this machine runs; the newest anvil-web on
      *     PyPI, and the newest anvil-robotics the installed anvil-web runs on, each `None` until PyPI answers; whether this
-     *     machine runs a beta, which makes those and the update take betas in; whether an update is running now; what to run
+     *     machine runs a beta, which makes those and the update take betas in; whether an update is running now, `None` where
+     *     systemd did not answer whether its unit runs, as it can while the update keeps systemd busy; what to run
      *     instead of the Update button, for a web app installed some other way than `uv tool`; whether the update takes the
      *     user's password, which it does where the web app is a service on a machine set up before setup let it update without
      *     one; and the last lines of the last update's output.
@@ -6815,7 +6926,7 @@ export interface components {
       /** Betas */
       betas: boolean
       /** Updating */
-      updating: boolean
+      updating: boolean | null
       /** Command */
       command: string | null
       /** Needs Password */
@@ -6906,6 +7017,8 @@ export interface components {
       firmware: string | null
       /** Record */
       record: string | null
+      /** Uuid */
+      uuid?: string | null
       /** Mode */
       mode: string | null
       /** Timeout Ms */
@@ -7149,6 +7262,18 @@ export interface components {
        * @default []
        */
       shipped_deleted: number[]
+    }
+    /**
+     * UnreachableLink
+     * @description An arm whose CAN link has stopped passing frames, as `anvil.control.Snapshot.unreachable` says: its adapter
+     *     dropped off the bus, or its drives lost power. `interface` is the link the arm is on, e.g. `can0`. `POST
+     *     /robot/restart-links` restarts it.
+     */
+    UnreachableLink: {
+      /** Arm */
+      arm: string
+      /** Interface */
+      interface: string
     }
     /**
      * Unwatched
@@ -10870,6 +10995,44 @@ export interface operations {
     }
   }
   post_hold_api_v1_robot_hold_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RobotStatus']
+        }
+      }
+      /** @description Refused: `code` says why, `message` what to do */
+      '4XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+      /** @description Failed: `code` says where, `message` what happened */
+      '5XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+    }
+  }
+  post_restart_links_api_v1_robot_restart_links_post: {
     parameters: {
       query?: never
       header?: never
@@ -17197,6 +17360,47 @@ export interface operations {
       }
     }
   }
+  get_motor_checked_api_v1_motors__arm___joint__checked_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        arm: string
+        joint: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CheckedMotor'] | null
+        }
+      }
+      /** @description Refused: `code` says why, `message` what to do */
+      '4XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+      /** @description Failed: `code` says where, `message` what happened */
+      '5XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+    }
+  }
   post_zeroing_zero_api_v1_zeroing_zero_post: {
     parameters: {
       query?: never
@@ -17604,6 +17808,44 @@ export interface operations {
     }
   }
   get_system_software_api_v1_system_software_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SoftwareStatus']
+        }
+      }
+      /** @description Refused: `code` says why, `message` what to do */
+      '4XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+      /** @description Failed: `code` says where, `message` what happened */
+      '5XX': {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorBody']
+        }
+      }
+    }
+  }
+  post_system_software_check_api_v1_system_software_check_post: {
     parameters: {
       query?: never
       header?: never

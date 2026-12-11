@@ -1,3 +1,5 @@
+import { shortJoints } from '@/lib/utils'
+
 /** What each readiness severity is called on the page. */
 const SEVERITY_LABELS: Record<string, string> = { pass: 'Passed', warn: 'Warning', missing: 'Missing', fail: 'Failed' }
 
@@ -38,7 +40,7 @@ export function summarize(findings: Gathered[]): string[] {
   for (const finding of findings) groups.set(finding.detail, [...(groups.get(finding.detail) ?? []), finding])
   const lines = [...groups]
     .sort(([, a], [, b]) => b.length - a.length)
-    .map(([detail, gathered]) => `${nameTogether(gathered)}: ${detail}`)
+    .map(([detail, gathered]) => shortJoints(`${nameTogether(gathered)}: ${detail}`))
   if (lines.length <= SUMMARY_LINES) return lines
   const rest = lines.length - (SUMMARY_LINES - 1)
   return [...lines.slice(0, SUMMARY_LINES - 1), `and ${rest} more`]

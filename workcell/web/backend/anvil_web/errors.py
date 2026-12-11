@@ -1,8 +1,8 @@
 """The backend's own bugs, reported to Sentry through `anvil._telemetry` beside the SDK's panics: an exception the
 backend or uvicorn logged, a route or a socket that raised among them, one a thread died of and one the process died of,
-each with what the backend was doing; and the process dying outright, which `anvil-web report-exit` reports after it, or
-the next start where nothing ran after it. A refusal is not a bug, and a panic is the SDK's to report, which it has, so
-neither goes."""
+each with what the backend was doing; and the process dying outright, which the service's `ExecStopPost` reports after
+it by running this module, `python -m anvil_web.errors`, or the next start where nothing ran after it. A refusal is not
+a bug, and a panic is the SDK's to report, which it has, so neither goes."""
 
 import faulthandler
 import importlib.metadata
@@ -45,8 +45,8 @@ type Context = Callable[[], dict[str, dict[str, object]]]
 
 def watch_process() -> None:
     """Reports the exception the process dies of from here on, and has faulthandler dump every thread's stack to
-    `config.CRASH_TRACE_PATH` as a signal kills it, for `anvil-web report-exit` to report; first reporting a dump the
-    last run left there, which a backend started by hand has no `report-exit` after it to report."""
+    `config.CRASH_TRACE_PATH` as a signal kills it, for `exited` to report; first reporting a dump the last run left
+    there, which a backend started by hand has no `ExecStopPost` after it to report."""
     config.CRASH_TRACE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _report_left()
     # Held open for as long as the process runs, which faulthandler writes to from its signal handler, after the header.
@@ -95,9 +95,9 @@ def watch_backend(context: Context) -> None:
 
 
 def exited() -> None:
-    """`anvil-web report-exit`, the service's `ExecStopPost`: reports the backend dying where nothing in it could say
-    why, as systemd tells it, with the stacks faulthandler dumped as it went; and logging a SIGKILL from outside, which
-    is no bug."""
+    """`python -m anvil_web.errors`, the service's `ExecStopPost`: reports the backend dying where nothing in it could
+    say why, as systemd tells it, with the stacks faulthandler dumped as it went; and logging a SIGKILL from outside,
+    which is no bug."""
     result = os.environ.get("SERVICE_RESULT", "success")
     if result in SAID_BY_THE_PROCESS:
         return
@@ -134,7 +134,7 @@ def exited() -> None:
 
 def _report_left() -> None:
     """Reports the dump the last run left in the crash trace, where nothing has since: faulthandler writes past the
-    header only as a signal kills the process, and `report-exit` empties what it reports."""
+    header only as a signal kills the process, and `exited` empties what it reports."""
     dump = config.CRASH_TRACE_PATH.read_text() if config.CRASH_TRACE_PATH.exists() else ""
     header, _, stacks = dump.partition("\n") if dump.startswith(TRACE_HEADER) else ("", "", dump)
     if not stacks.strip():
@@ -217,3 +217,7 @@ def _dumped_frames(dump: str) -> list[dict[str, object]]:
             {"file": dumped["file"], "function": dumped["function"], "line": int(dumped["line"]), "module": None}
         )
     return frames[::-1]
+
+
+if __name__ == "__main__":
+    exited()

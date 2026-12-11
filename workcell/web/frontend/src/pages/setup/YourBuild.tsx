@@ -1,10 +1,11 @@
 import { RotateCw } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
 
 import type { RobotStatus } from '@/api/client'
 import { familyLabel, OPENYAM_MOUNTS, robotName } from '@/api/workcell'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
+import { lazy } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import type { Chosen } from '@/pages/mode/RobotEditor'
 

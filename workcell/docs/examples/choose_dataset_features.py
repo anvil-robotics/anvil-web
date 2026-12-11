@@ -44,11 +44,11 @@ wrench = next(channel for channel in choices.channels if channel.topic == WRENCH
 print(f"{wrench.topic} holds {wrench.fields}")
 
 # The features an export has by itself, with the sensor's readings after the joints in `observation.state`.
-state, action, *videos = choices.features
+state, action, *others = choices.features
 readings = anvil.recorder.Fields(topic=WRENCH.topic, paths=["force.x", "force.y", "force.z", "torque"])
 state = anvil.recorder.VectorFeature(key=state.key, sources=[*state.sources, readings])
 dataset = anvil.recorder.DatasetExport(
-    episodes=episodes, out_dir=data_root / "dataset", features=[state, action, *videos]
+    episodes=episodes, out_dir=data_root / "dataset", features=[state, action, *others]
 ).run()
 
 info = json.loads((dataset.path / "meta" / "info.json").read_text())

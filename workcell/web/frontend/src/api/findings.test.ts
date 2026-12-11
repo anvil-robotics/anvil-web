@@ -16,7 +16,7 @@ describe('summarize', () => {
     ]
     expect(summarize(findings)).toEqual([
       `6 motors on the left and right arms: ${notAnvil}`,
-      'left joint_3, can1: did not answer',
+      'left J3, can1: did not answer',
     ])
   })
 })

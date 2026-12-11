@@ -1,5 +1,5 @@
 import { Check, Crosshair, Hand, TriangleAlert } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
 
 import { call, client, type RobotStatus, type Schemas } from '@/api/client'
 import { useHostLimits } from '@/api/robot'
@@ -8,8 +8,9 @@ import { ErrorNote } from '@/components/ErrorNote'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Spinner } from '@/components/ui/Spinner'
+import { lazy } from '@/lib/lazy'
 import { useAction } from '@/lib/useAction'
-import { cn } from '@/lib/utils'
+import { cn, shortJoints } from '@/lib/utils'
 import { useZeroing } from '@/pages/settings/useZeroing'
 import { Auto, Outcomes, Sweep } from '@/pages/settings/Zeroing'
 import type { Outcome } from '@/pages/settings/zeroingSequence'
@@ -339,7 +340,9 @@ export function MountDialog({
                 outcomes={last.result}
               />
             )}
-            {status?.error && <p className="text-sm text-bad-ink">Reading the run stopped: {status.error}</p>}
+            {status?.error && (
+              <p className="text-sm text-bad-ink">Reading the run stopped: {shortJoints(status.error)}</p>
+            )}
           </>
         )}
 

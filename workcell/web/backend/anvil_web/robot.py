@@ -47,6 +47,7 @@ from .models import (
     PolicyState,
     RobotStatus,
     TcpPose,
+    UnreachableLink,
     UnwatchedMotor,
 )
 from .policy import Policy, PolicyEnd
@@ -63,6 +64,9 @@ SILENT = "CommunicationLoss"
 ENABLED = "Enabled"
 # How often a wait on the loop looks again.
 POLL_S = 0.005
+# How long a restarted CAN link's drives may take to answer again: the link is up within tens of milliseconds, and a
+# drive answers the next command it is sent.
+RESTART_ANSWER_TIMEOUT_S = 1.0
 # How long a controller just made active may take to slew its gains to its tuning before a burn-in sends to it: the
 # longest slew the preferences allow, and a margin.
 RAMP_TIMEOUT_S = config.MAX_GAIN_SLEW_S + 5.0
@@ -232,6 +236,9 @@ class Robot:
         self.policy_client: str | None = None
         # Each drive fault seen since the robot came up, by actuator and status: each one is reported once.
         self._faults_reported: set[tuple[int, str]] = set()
+        # The arms whose CAN link was last said to have stopped passing frames, so each stop and each recovery is said
+        # once.
+        self._unreachable_said: list[UnreachableLink] = []
         # What a driver asks the backend to do — `rehome`, `record_start`, `record_stop`, `say:<what changed>` — for the
         # backend to drain; `None` stops the drain.
         self.requests: queue.SimpleQueue[str | None] = queue.SimpleQueue()
@@ -286,7 +293,7 @@ class Robot:
             )
             self.homed, self.error, self.up_since = False, None, datetime.now(tz=UTC)
             self.started_despite, self.started_with, self.readiness = started_despite, started_with, report
-            self._faults_reported = set()
+            self._faults_reported, self._unreachable_said = set(), []
             self.collision_stop, self.collision_preferences = collision_stop, preferences
             self.policy, self.driving = None, Driving.TELEOP
             self._watch(clearance=clearance, collision_stop=collision_stop)
@@ -389,15 +396,67 @@ class Robot:
         they are, under `joint`."""
         self._take(allowed=(Phase.UP,), code="no_robot", message=NOT_UP)
         try:
-            self._take_from_policy(ended="hold")
-            if self.driver is not None:
-                self._drop_driver()
-            runtime = self._running()
-            runtime.activate(controller=runtime.controller(kind=anvil.control.JointController))
-            self._hub.event(kind="settings", message="the joint controller is active, holding the arms where they are")
+            self._hold()
         finally:
             self._lock.release()
         return self.status()
+
+    def _hold(self) -> None:
+        """`hold`'s work, called holding the lock."""
+        self._take_from_policy(ended="hold")
+        if self.driver is not None:
+            self._drop_driver()
+        runtime = self._running()
+        runtime.activate(controller=runtime.controller(kind=anvil.control.JointController))
+        self._hub.event(kind="settings", message="the joint controller is active, holding the arms where they are")
+
+    def restart_links(self) -> RobotStatus:
+        """Holds the arms where they are, as `hold` does, then restarts each CAN link that has stopped passing frames,
+        waiting for its drives to answer again. E-stopped, the arms stay frozen, and only the links are restarted."""
+        taken = self._take(allowed=(Phase.UP, Phase.ESTOPPED), code="no_robot", message=NOT_UP)
+        try:
+            links = self.status().unreachable_links
+            if not links:
+                message = "every arm's CAN link passes frames, so there is none to restart"
+                raise ApiError(status_code=409, code="links_passing", message=message)
+            # So an arm whose link comes back takes up from where it stands, not from where a driver went on to.
+            if taken == Phase.UP:
+                self._hold()
+            self._restart(links=links)
+        finally:
+            self._lock.release()
+        return self.status()
+
+    def _restart(self, links: list[UnreachableLink]) -> None:
+        """Restarts each of `links` and waits for its drives to answer again, which the status then says."""
+        named = _named_links(links=links)
+        for link in links:
+            try:
+                anvil.hw.restart_can_link(interface=link.interface)
+            except anvil.OperationError as error:
+                message = f"restarting the {_named_links(links=[link])} failed: {error}"
+                raise ApiError(status_code=409, code="restart_failed", message=message) from error
+        deadline_s = time.monotonic() + RESTART_ANSWER_TIMEOUT_S
+        restarted = {link.arm for link in links}
+        while any(link.arm in restarted for link in self.status().unreachable_links) or not self._answering(links):
+            if time.monotonic() > deadline_s:
+                message = f"restarted the {named}, but its drives still do not answer; check their power and CAN cable"
+                self._hub.event(kind="fault", message=message)
+                raise ApiError(status_code=409, code="still_unreachable", message=message)
+            time.sleep(POLL_S)
+
+    def _answering(self, links: list[UnreachableLink]) -> bool:
+        """Whether every drive the loop drives on the arms of `links` is measured again."""
+        loop = self.loop
+        if loop is None:
+            return False
+        snapshot = self._running().latest()
+        arms = {link.arm for link in links}
+        return all(
+            measured
+            for (arm, _), measured, driven in zip(loop.joints, snapshot.measured, snapshot.driven, strict=False)
+            if arm in arms and driven
+        )
 
     def estop(self, cause: str | None = None) -> RobotStatus:
         """Freezes the arms where they measure, now, whatever the robot is doing: the loop writes that position under
@@ -837,6 +896,8 @@ class Robot:
             if fault
         ]
         self._report_faults(faults=status.faults)
+        status.unreachable_links = self._unreachable_links(loop=loop, snapshot=snapshot)
+        self._report_unreachable(links=status.unreachable_links)
         trace = snapshot.trace
         residuals_m = trace.ik_residual_m if isinstance(trace, anvil.control.EePoseTrace) else None
         arm_snapshots = snapshot.arms
@@ -876,6 +937,31 @@ class Robot:
                 event="Hardware Fault",
                 properties={"arm": fault.arm, "joint": fault.joint, "status": fault.status, "sim": self.sim},
             )
+
+    def _unreachable_links(self, loop: Loop, snapshot: anvil.control.Snapshot) -> list[UnreachableLink]:
+        """Each arm with an actuator on a CAN link that has stopped passing frames, with the interface it is on."""
+        unreachable = snapshot.unreachable
+        return [
+            UnreachableLink(arm=arm_name, interface=interface)
+            for arm, (arm_name, interface) in zip(loop.layout.arms, self.links, strict=False)
+            if any(unreachable[arm.first_actuator : arm.first_actuator + arm.num_actuators])
+        ]
+
+    def _report_unreachable(self, links: list[UnreachableLink]) -> None:
+        """Says once which arms' CAN links have stopped passing frames, and once which pass frames again."""
+        stopped = [link for link in links if link not in self._unreachable_said]
+        passing = [link for link in self._unreachable_said if link not in links]
+        self._unreachable_said = links
+        if stopped:
+            message = (
+                f"the {_named_links(links=stopped)} stopped passing frames, so its drives hold the last command that "
+                "reached them: an adapter dropped off the bus, as a cable shorting CAN H to CAN L does, or the drives "
+                "lost power. Restart (POST /robot/restart-links) holds the arms where they are and restarts it"
+            )
+            logger.warning(message)
+            self._hub.event(kind="fault", message=message)
+        if passing:
+            self._hub.event(kind="settings", message=f"the {_named_links(links=passing)} passes frames again")
 
     def active(self) -> str | None:
         """The active controller right now; `None` is idle."""
@@ -1485,6 +1571,7 @@ class Robot:
                     logger.info("no episode to finish before going down: %s", error.body.message)
                 except Exception:
                     logger.exception("finishing the episode before going down failed; going down regardless")
+            self._restart_before_down()
             if dehome and self.homed and self.error is None:
                 self._dehome_before_down(runtime=runtime, robot_config=robot_config)
             # A robot that was up and lost an interface meanwhile fails, rather than reading as brought down cleanly.
@@ -1532,6 +1619,17 @@ class Robot:
                 self._drop_driver()
             except Exception:
                 logger.exception("detaching the driver before going down failed; going down regardless")
+
+    def _restart_before_down(self) -> None:
+        """Restarts each CAN link that has stopped passing frames, so the dehome can move its arm and the disable reach
+        its drives; one that does not come back goes down regardless, which the restart says."""
+        links = self.status().unreachable_links
+        if not links:
+            return
+        try:
+            self._restart(links=links)
+        except ApiError as error:
+            logger.warning("going down without the CAN link the stop restarted: %s", error.body.message)
 
     def _dehome_before_down(self, runtime: anvil.control.Runtime, robot_config: anvil.workcell.RobotConfig) -> None:
         """Plays the dehome a stop goes down after, which the e-stop may freeze."""
@@ -1905,6 +2003,16 @@ def _compose(
     runtime = anvil.control.Runtime(hw=hw, controllers=controllers, rate_hz=RATE_HZ)
     runtime.guard_activation(guard=preferences.activation_guard.guard())
     return runtime, held, collision_stop
+
+
+def _named_links(links: list[UnreachableLink]) -> str:
+    """`links` named together, e.g. `CAN link of the right arm (can0)`, or `CAN links of the left and right arms (can0
+    and can1)`."""
+    arms = " and ".join(link.arm for link in links)
+    interfaces = " and ".join(link.interface for link in links)
+    if len(links) == 1:
+        return f"CAN link of the {arms} arm ({interfaces})"
+    return f"CAN links of the {arms} arms ({interfaces})"
 
 
 def _stop_margins(workcell: anvil.workcell.WorkcellConfig, preferences: config.Preferences) -> dict[str, Any]:

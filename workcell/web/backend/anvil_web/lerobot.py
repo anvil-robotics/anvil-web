@@ -229,11 +229,13 @@ def choices(episodes: list[Path], features: list[config.ExportFeature] | None) -
 
 
 def _sdk_feature(
-    feature: config.VectorFeature | config.VideoFeature,
-) -> anvil.recorder.VectorFeature | anvil.recorder.VideoFeature:
+    feature: config.VectorFeature | config.InterventionFeature | config.VideoFeature,
+) -> anvil.recorder.VectorFeature | anvil.recorder.InterventionFeature | anvil.recorder.VideoFeature:
     """`feature` as the SDK takes one."""
     if isinstance(feature, config.VideoFeature):
         return anvil.recorder.VideoFeature(key=feature.key, camera=feature.camera)
+    if isinstance(feature, config.InterventionFeature):
+        return anvil.recorder.InterventionFeature(key=feature.key)
     return anvil.recorder.VectorFeature(
         key=feature.key,
         sources=[
@@ -246,11 +248,13 @@ def _sdk_feature(
 
 
 def _stated_feature(
-    feature: anvil.recorder.VectorFeature | anvil.recorder.VideoFeature,
-) -> config.VectorFeature | config.VideoFeature:
+    feature: anvil.recorder.VectorFeature | anvil.recorder.InterventionFeature | anvil.recorder.VideoFeature,
+) -> config.VectorFeature | config.InterventionFeature | config.VideoFeature:
     """`feature` as the API states one."""
     if isinstance(feature, anvil.recorder.VideoFeature):
         return config.VideoFeature(kind="video", key=feature.key, camera=feature.camera)
+    if isinstance(feature, anvil.recorder.InterventionFeature):
+        return config.InterventionFeature(kind="intervention", key=feature.key)
     return config.VectorFeature(
         kind="vector",
         key=feature.key,
